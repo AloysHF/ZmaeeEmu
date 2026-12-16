@@ -18,5 +18,5 @@ anyhow.workspace = true
 log.workspace = true
 
 [features]
-# Nintendo Switch (libnx) build: see docs/RetroArch-Core.md.
+# Nintendo Switch (libnx) build: see docs/Switch-Libretro-Core.md.
 libnx = []

@@ -1,12 +1,36 @@
-# 应用兼容性
+# Game Compatibility
 
-2026-12-16 在 Windows x64 上使用 Release 构建和默认屏幕尺寸进行测试。25 个应用都注册了事件处理器。无输入运行 30 帧时，25 个应用的来宾调用均正常返回，24 个应用的末帧包含多种颜色。两轮按键测试分别运行 75 帧和 240 帧，25 个应用的来宾调用均正常返回，末帧都有多种颜色。
+## Verification criteria
 
-调用失败统计包括异常跳转和超出模拟周期上限。未实现的服务、画面损坏、停在加载界面和操作无响应都可能出现在零失败的应用中。以下结果只覆盖列出的操作。
+Compatibility reports in this page are limited to what a scripted run
+demonstrates. A run is _clean_ when every guest call returns to the stop
+sentinel within its instruction budget, but a clean run is **not** a
+playability rating: unimplemented service semantics, corrupted graphics,
+stuck loading screens or unresponsive input can all occur with zero failed
+guest calls.
 
-## 复测方法
+The validation corpus contains 25 `.app` applets (some rows below cover two
+or three versions of the same title). All 25 register an event handler
+through the boot handshake. Results were recorded on Windows x64 using a
+Release build with default screen sizes and fresh save directories per run:
 
-每次运行请指定一个新的存档目录。批量命令检查指定目录下的 `.app` 和一级子目录，每个子目录取按文件名排序后的首个 `.app`。第二轮在第 20、40 帧按下确认键，第 55 帧按下方向键「下」。第三轮继续每隔 30 帧按一次确认键。
+| Run | Script | Clean applets | Final frame with multiple colours |
+|---|---|---:|---:|
+| Idle | 30 frames, no input | 25 / 25 | 24 / 25 |
+| Keys | 75 frames, first key script | 25 / 25 | 25 / 25 |
+| Extended keys | 240 frames, extended script | 25 / 25 | 25 / 25 |
+
+Call failures count abnormal jumps, CPU faults and exhausted instruction
+budgets. The screenshots below are curated captures from these runs and the
+drag check; the observations describe only the tested inputs and frames.
+
+## Reproducing the batch runs
+
+Each run must use a fresh save directory. `zmaee_regress` inspects `.app`
+files directly under the given directory and the first `.app` (by filename)
+inside each first-level subdirectory. The second script presses OK on frames
+20 and 40 and Down on frame 55. The third continues pressing OK every 30
+frames.
 
 ```sh
 cargo build --release -p zmaeeemu-tools
@@ -15,45 +39,69 @@ target/release/zmaee_regress path/to/applets --save-dir saves75 --frames 75 --ke
 target/release/zmaee_regress path/to/applets --save-dir saves240 --frames 240 --keys "20:down:25;22:up:25;40:down:25;42:up:25;55:down:14;58:up:14;90:down:25;92:up:25;120:down:25;122:up:25;150:down:25;152:up:25;180:down:25;182:up:25;210:down:25;212:up:25" --shots frames240 --strict-calls
 ```
 
-## 第 75 帧画面
+Add `--slots` to print the busiest service slots per applet, or `--screen
+WxH` to override the screen size for every applet.
 
-| 应用 | 失败次数 | 观察结果 |
+## Observed results at frame 75
+
+| Application | Failed calls | Observations |
 |---|---:|---|
-| [跑跑卡丁](images/00000001.png) | 0 | 显示继续游戏、赛车升级和重置游戏菜单 |
-| [古墓寻秦](images/000003e8.png) | 0 | 可见角色、场景和状态栏 |
-| [QQ 跑车](images/00000400.png) | 0 | 场景和状态栏可见 |
-| 大话西游 | 0 | 黑底剧情文字可见 |
-| 号码归属（三个版本） | 0 | 输入框可见，背景和文字显示不完整 |
-| 雷电（两个版本） | 各 0 | 片头文字可见，背景缺失 |
-| [雷霆战机](images/00000409.png) | 0 | 可进入飞行画面 |
-| 君临天下 | 0 | 片头文字可见 |
-| [反恐风暴](images/00000434.png) | 0 | 已进入战斗场景，直升机和准星可见 |
-| 仙剑奇侠传 | 0 | 显示解包 6/6，局部图像损坏，到第 240 帧仍未进入游戏 |
-| [火焰纹章](images/00000440.png) | 0 | 读取进度界面显示空存档 |
-| 象棋新说 | 0 | 棋盘可见，棋子图像损坏 |
-| 蛋大冒险 | 0 | 场景和倒计时可见 |
-| 华容道 | 0 | 开场画面和对白可见 |
-| [猛男下楼](images/00000501.png) | 0 | 角色、平台和生命值可见 |
-| [恶魔城](images/00000504.png) | 0 | 角色、地图可见，对话框文字不完整 |
-| 千炮捕鱼 | 0 | 可见关卡目标，背景颜色和部分图块错误 |
-| 新还猪格格 | 0 | 到达音效选择画面 |
-| 珠联璧合 | 0 | 关卡选择菜单可见 |
-| 合金弹头 | 0 | 显示任务说明，部分文字间距异常 |
-| [三国情仇](images/00001b62.png) | 0 | 场景、人物和中文对白可见 |
-| 地下城极限勇士 | 0 | 到达音效设置画面 |
+| [跑跑卡丁](images/00000001.png) | 0 | Continue, car-upgrade and reset game menus visible |
+| [古墓寻秦](images/000003e8.png) | 0 | Character, scene and status bar visible |
+| [QQ 跑车](images/00000400.png) | 0 | Scene and status bar visible |
+| 大话西游 | 0 | Opening story text visible on black background |
+| 号码归属 (three versions) | 0 each | Input fields visible; background and text incomplete |
+| 雷电 (two versions) | 0 each | Intro text visible; background missing |
+| [雷霆战机](images/00000409.png) | 0 | Reaches the flight screen |
+| 君临天下 | 0 | Intro text visible |
+| [反恐风暴](images/00000434.png) | 0 | In battle scene; helicopter and crosshair visible |
+| 仙剑奇侠传 | 0 | Shows unpacking 6/6 with partially corrupted images; still not in game at frame 240 |
+| [火焰纹章](images/00000440.png) | 0 | Save-slot screen shows empty saves |
+| 象棋新说 | 0 | Board visible; piece images corrupted |
+| 蛋大冒险 | 0 | Scene and countdown visible |
+| 华容道 | 0 | Opening screen and dialogue visible |
+| [猛男下楼](images/00000501.png) | 0 | Character, platforms and health visible |
+| [恶魔城](images/00000504.png) | 0 | Character and map visible; dialogue text incomplete |
+| 千炮捕鱼 | 0 | Level objective visible; background colour and some tiles wrong |
+| 新还猪格格 | 0 | Reaches the sound-selection screen |
+| 珠联璧合 | 0 | Level-selection menu visible |
+| 合金弹头 | 0 | Mission briefing visible; some text spacing is wrong |
+| [三国情仇](images/00001b62.png) | 0 | Scene, characters and Chinese dialogue visible |
+| 地下城极限勇士 | 0 | Reaches the sound-settings screen |
 
-## 延长到第 240 帧
+## Extended to frame 240
 
-[《合金弹头》](images/000005f9-240.png)从任务说明进入海边场景。《千炮捕鱼》能够显示鱼群，背景仍为亮紫色。《大话西游》和《跑跑卡丁》有文字重叠。《火焰纹章》仍在空存档界面。《仙剑奇侠传》仍显示解包 6/6。
+[合金弹头](images/000005f9-240.png) leaves the mission briefing for a beach
+scene. 千炮捕鱼 shows fish, with the background still bright purple. 大话西游
+and 跑跑卡丁 have overlapping text. 火焰纹章 remains on the empty save
+screen. 仙剑奇侠传 still reports unpacking 6/6.
 
-## 拖动验证
+## Touch and drag verification
 
-《雷霆战机》按两次确认键后进入飞行画面。下面的触摸脚本从第 95 帧开始向右上方拖动，第 116 帧抬起。去掉 `--touch` 及其参数，并另用一个存档目录和截图文件名，可以复测对照画面。两个用例均运行到第 125 帧，来宾调用失败次数均为 0。
+雷霆战机 enters the flight screen after two OK presses. The touch script
+below starts a drag toward the upper right on frame 95 and lifts on frame
+116. Remove `--touch` and its argument (and use a different save directory
+and screenshot filename) for the control run. Both runs advance to frame 125
+with zero failed guest calls.
 
 ```sh
 target/release/zmaee_headless path/to/game.app --save-dir drag-save --frames 125 --keys "20:down:25;22:up:25;40:down:25;42:up:25" --touch "95:120,287;100:140,267;105:160,247;110:180,227;115:200,207;116:up" --screenshot drag.png
 ```
 
-| 仅按确认键 | 确认后向右上拖动 |
+| OK presses only | OK presses then drag toward upper right |
 |---|---|
-| ![飞机位于下方中央](images/00000409-still.png) | ![飞机移至右下方](images/00000409-drag.png) |
+| ![Player plane at lower centre](images/00000409-still.png) | ![Player plane moved to lower right](images/00000409-drag.png) |
+
+## Known limitations
+
+- Audio output and save states are not implemented.
+- Several titles still have visual defects, text overlap/spacing issues,
+  corrupted or missing bitmaps, or remain on loading/briefing screens.
+- Extended library requests and unsupported service slots return diagnostic
+  trap-backed guest objects or neutral values; they do not load host code or
+  perform purchases or network access.
+- There is no virtual phone keypad; keyboard, RetroPad and pointer input are
+  described in [Standalone Emulator](Standalone-Emulator.md) and
+  [RetroArch Core](RetroArch-Core.md).
+- Applets must be unpacked with their companion resources; see
+  [Game File Formats](Game-File-Formats.md#companion-resources).

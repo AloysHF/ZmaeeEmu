@@ -1,23 +1,142 @@
 # RetroArch Core
 
-Build the core with `cargo build --release -p zmaeeemu-libretro`. Install the library for your RetroArch architecture and the accompanying `zmaeeemu_libretro.info` from `crates/zmaeeemu-libretro/`.
+ZmaeeEmu builds as a libretro core (`zmaeeemu_libretro`) that runs the same
+machine as the standalone emulator. This guide covers supported platforms,
+installation, content loading, input, options and current limitations.
 
-| Host | Build output under `target/release/` | Name in RetroArch `cores/` |
+## Supported platforms
+
+| Platform | Architectures | Status |
+|---|---|---|
+| Windows | x86_64 | Tested with RetroArch 1.22.2 |
+| Windows | i686 | CI package (libretro only) |
+| Linux | x86_64, aarch64 | CI package |
+| Linux | i686 | CI package (libretro only) |
+| Linux | armv7 (armhf, glibc ≥ 2.17) | CI package |
+| macOS | x86_64, aarch64 | CI package |
+| Android | arm64-v8a, armeabi-v7a, x86, x86_64 | CI package; see [Android Libretro Core](Android-Libretro-Core.md) |
+| iOS | arm64, x86_64, arm64 simulator | CI package; see [iOS Libretro Core](iOS-Libretro-Core.md) |
+| webOS | armv7 | CI package |
+| Switch 1 / Switch 2 | aarch64 | CI experimental; see [Switch Libretro Core](Switch-Libretro-Core.md) |
+| Browser (EmulatorJS) | wasm32-emscripten | CI bundle; see [EmulatorJS Core](EmulatorJS-Core.md) |
+
+Only the Windows x64 core has been verified in RetroArch so far. Cross-platform
+packages are built by CI and need on-device verification.
+
+## Installation
+
+Build the core:
+
+```bash
+cargo build --release -p zmaeeemu-libretro
+```
+
+Cargo names the library after the libretro package's target, so the directory
+`target/release/` contains:
+
+| Host | Build output | File in RetroArch `cores/` |
 |---|---|---|
 | Windows | `zmaeeemu.dll` | `zmaeeemu_libretro.dll` |
 | Linux | `libzmaeeemu.so` | `zmaeeemu_libretro.so` |
 | macOS | `libzmaeeemu.dylib` | `zmaeeemu_libretro.dylib` |
 
-Place the info file in RetroArch's `info/` directory. Use **Load Core** to select ZmaeeEmu, then **Load Content** to select the `.app` from its unpacked directory. The core requires a file path to resolve companion resources. The D-pad maps to the phone's navigation keys, `A` confirms, `Y` and `B` act as the left and right soft keys, and the keyboard provides the numeric keypad.
+Rename the library to `zmaeeemu_libretro.<ext>` and copy it into RetroArch's
+`cores/` directory. Copy
+`crates/zmaeeemu-libretro/zmaeeemu_libretro.info` into RetroArch's `info/`
+directory. The core appears as **ZMAEE (ZmaeeEmu)**.
 
-The core presents RGB565 video. Save states and audio output are currently unavailable.
+## Loading applications
 
-The pointer device on port 1 sends touchscreen presses and drags. The frontend must supply normalized pointer coordinates. The core uses the frontend save directory under `zmaeeemu/<applet-id>/`, with a temporary directory fallback. Reset flushes pending saves and boots a fresh machine.
+Use **Load Content** to select an `.app` file inside its unpacked directory.
+The core requires a real file path (`need_fullpath = true`) and does not
+extract archives (`block_extract = false`): applets resolve sibling resources
+and shared platform trees relative to that path, so keep `res/`, resource
+packs and the platform `data/` layout in place. A bare `.app` copied away from
+its companion files may boot but fail to load images, fonts or data.
 
-## Other platforms
+Load failures are reported through RetroArch's message callback
+(`RETRO_ENVIRONMENT_SET_MESSAGE`) and the log.
 
-The package workflow builds desktop binaries for Windows x64 and Linux and macOS x64/Arm64. The i686 Linux and Windows jobs package the core only. Android builds include the ABI folders and an `android.json` descriptor. iOS, webOS, Linux armhf, Switch and EmulatorJS use dedicated jobs. For Switch 1 the `libnx` feature builds a static archive which is linked into the frontend. Switch 2 uses the libounce toolchain. For EmulatorJS the script builds modern and legacy WASM bundles. Companion files must also be mounted in the browser filesystem.
+## Supported features
 
-Windows x64 has been tested with RetroArch using RGB565 at 20 fps. For the 125-frame [pointer test](Game-Compatibility.md), the Windows libretro video callback returned the same RGB565 bytes as the headless runner, including after a core reset.
+- **Video** — RGB565 frames at the applet's active screen size (default
+  240×320, declared range clamped up to 1024×1024), with matching
+  `base_width`/`base_height`, aspect ratio and a 20 fps timing rate
+  (`FRAME_MS = 50`). The video callback receives the presented frame with
+  stride `width * 2` bytes, including the same bytes as the headless runner.
+- **Input** — RetroPad port 0, keyboard (`RETRO_DEVICE_KEYBOARD`) and pointer
+  device port 0; input descriptors are registered for the RetroPad mapping.
+- **Reset** — flushes pending saves and boots a fresh machine with the same
+  screen size, save directory and debug-log setting.
+- **Saves** — guest file writes are stored under
+  `<frontend save directory>/zmaeeemu/<applet-id>/` when the frontend provides
+  a save directory, otherwise under the platform temporary directory. See
+  [Game File Formats](Game-File-Formats.md#save-data).
+- **Core option** — `CPU/HLE Debug Logging` (`zmaeeemu_debug_logging`:
+  `disabled` default, `enabled`) controls guest service tracing.
+- **Input polling** — changes between frames generate key down/up and touch
+  down/move/up events; held keys are released when no longer reported.
 
-Linux Arm64 and armhf, Android Arm64, ARMv7 and x86-64, and Emscripten have passed Rust type checking. The `libnx` feature also passed type checking on the Arm64 Linux target. Cross-platform packages and on-device behaviour still need verification.
+Not implemented in the core:
+
+- **Audio** — no audio callbacks are produced; `sample_rate` is `0.0`.
+- **Save states** — `savestate = false`; `retro_serialize_size` returns `0`
+  and serialize/unserialize return `false`.
+- **Cheats and memory exposure** — `cheats = false`,
+  `memory_descriptors = false`, memory accessors return null/0.
+- **Virtual keypad / filters** — no on-screen keypad option and no display
+  filters.
+
+## Controls
+
+### RetroPad
+
+| RetroPad input | Guest key |
+|---|---|
+| D-pad Up / Down / Left / Right | Up / Down / Left / Right |
+| A | OK / centre key (MTK 25) |
+| B | Right soft key (MTK 11) |
+| Y, L | Left soft key (MTK 10) |
+| R | Right soft key (MTK 11) |
+| Start | Call key (MTK 17) |
+| Select | Right soft key (MTK 11) |
+
+### Keyboard
+
+Keyboard input is polled through `RETRO_DEVICE_KEYBOARD`:
+
+| Keyboard | Guest key |
+|---|---|
+| `0`–`9` | Digits 0–9 |
+| `*` | `*` (MTK 20) |
+| `#` | `#` (MTK 21) |
+| `Enter`, `NumPad Enter` | OK / centre key (MTK 25) |
+| `Backspace`, `Escape` | Right soft key (MTK 11) |
+
+Enable **Game Focus** (default Scroll Lock) in RetroArch so keyboard keys reach
+the core instead of triggering RetroArch hotkeys. RetroPad and keyboard states
+combine as a logical OR per guest key.
+
+### Pointer and touch
+
+The pointer device on **port 0** supplies touchscreen presses and drags.
+`RETRO_DEVICE_ID_POINTER_PRESSED` starts a contact, changed `X`/`Y` axes
+(normalized to screen pixels) move it while pressed, and releasing it lifts the
+contact at the last reported position. Coordinates are clamped to the guest
+raster; repeated identical samples emit no duplicate events. The frontend must
+provide normalized pointer coordinates.
+
+## Reset and save directory
+
+`retro_reset` flushes dirty saves, rebuilds the machine from the loaded applet
+with the same screen size and save directory, reboots it, and clears held-key
+state. `retro_unload_game` drops the machine and flushes saves. When the
+frontend save directory is unavailable or empty, the core falls back to the
+platform temporary directory.
+
+## Verification
+
+On Windows x64 with RetroArch 1.22.2, the core displayed RGB565 frames at
+20 fps without audio. For the 125-frame [pointer drag test](Game-Compatibility.md#touch-and-drag-verification),
+the libretro video callback returned the same RGB565 bytes as the headless
+runner, including after a core reset.

@@ -1,0 +1,203 @@
+# Standalone Emulator
+
+This guide covers building and running the standalone `zmaeeemu` binary,
+loading `.app` applets, controls, save data, headless runs and the diagnostic
+tools.
+
+## Supported platforms
+
+| Platform | Architectures | Standalone | Libretro |
+|---|---|---|---|
+| Windows | x86_64 | ✅ CI package; tested locally | ✅ CI package; tested in RetroArch |
+| Windows | i686 | — | CI package (libretro only) |
+| Linux | x86_64, aarch64 | CI package | CI package |
+| Linux | i686, armv7 (armhf) | — | CI package (libretro only) |
+| macOS | x86_64, aarch64 | CI package | CI package |
+
+Cross-platform packages are produced by CI; only the Windows x64 builds have
+been exercised interactively so far. Other builds should be verified on their
+target systems before being treated as supported.
+
+## Building and installation
+
+Download the latest standalone archive from the
+[Releases](https://github.com/AloysHF/ZmaeeEmu/releases) page, or build from
+source with stable Rust:
+
+```bash
+cargo build -p zmaeeemu --release
+```
+
+The binary is written to `target/release/zmaeeemu` (`zmaeeemu.exe` on Windows).
+Linux builds of the standalone require the X11, Wayland and XKB development
+packages (for example `libx11-dev libxkbcommon-dev libwayland-dev`).
+
+## Synopsis
+
+```text
+zmaeeemu [OPTIONS] <APP>
+```
+
+| Option | Value | Default | Description |
+|---|---|---|---|
+| `<APP>` | path | *required* | Path to the `.app` applet |
+| `--screen <WxH>` | `WIDTHxHEIGHT` | applet range | Override the guest screen size, e.g. `240x320` |
+| `--save-dir <DIR>` | path | temp directory | Directory for applet saves (`<temp>/zmaeeemu-saves/<applet-id>/` when omitted) |
+| `--scale <FACTOR>` | `1`, `2`, `4`, `8` | `2` | Initial window scale factor |
+| `--trace` | flag | off | Log every guest service call |
+| `--frames <COUNT>` | integer | unlimited | Stop after this many frames |
+| `--window` | flag | off | Keep presenting frames in a window even with `--frames` |
+| `--screenshot <PATH>` | path | — | Save the final frame as a PNG |
+
+Without `--frames`, a window opens and runs until it is closed. With
+`--frames` the run is headless by default; add `--window` to display those
+frames. `--screenshot` captures the final framebuffer after the run, including
+headless runs, and works without a window.
+
+## Loading applications
+
+The applet is loaded from its unpacked directory. Keep companion resources
+(`res/`, `*.zmr`, `*.zbmp`, `*.dat`, `*.txt`) and the shared platform layout
+next to it:
+
+```bash
+# Open an interactive window (2x scale)
+zmaeeemu path/to/applets/00000409/00000409.app
+
+# Run 60 frames without a window and save the last frame
+zmaeeemu path/to/00000409.app --frames 60 --screenshot frame.png
+
+# Show a window for exactly 60 frames at 4x scale
+zmaeeemu path/to/00000409.app --window --frames 60 --scale 4
+
+# Try an explicit screen size and a dedicated save directory
+zmaeeemu path/to/00000409.app --screen 240x320 --save-dir saves/409
+```
+
+The emulator logs the boot result, handler address, selected screen size and
+final non-black pixel count to stderr.
+
+## Default key mappings
+
+| Phone input | Keyboard |
+|---|---|
+| Direction pad | Arrow keys |
+| OK / centre key | `Space`, `Enter`, `NumPad Enter` |
+| Left soft key | `Z` |
+| Right soft key / back | `X`, `Backspace`, `Escape` |
+| Call key | `Tab` |
+| Digits `0`–`9` | `0`–`9` |
+| `*` | `S` |
+| `#` | `D` |
+
+Key transitions are sent as down/up MTK key events. `Escape` acts as the
+right soft key, so use the window close button (or `--frames`) to exit.
+
+### Touchscreen
+
+Holding the left mouse button over the window sends a touch contact at the
+corresponding guest pixel; moving while held sends drag moves and releasing
+lifts the contact. Coordinates are scaled from the window size to the guest
+screen and clamped to its bounds. Idle mouse positions produce no events.
+
+There is no virtual keypad, gamepad mapping, key remapping or display filter
+in the standalone frontend.
+
+## Save data
+
+Guest reads resolve the applet directory and the shared platform trees; guest
+writes are redirected to the save directory. Original applet and companion
+files are never modified. Use `--save-dir` to keep saves in a known place and
+use a fresh directory for reproducible tests. If omitted, saves go under the
+system temporary directory in `zmaeeemu-saves/<applet-id>/`. Dirty files are
+flushed when the machine stops.
+
+## Logging
+
+Logs go to stderr through `log`/`env_logger` (default level `info`). Raise or
+lower them with `RUST_LOG`, for example:
+
+```bash
+RUST_LOG=zmaeeemu_core=debug zmaeeemu path/to/00000409.app --frames 30 --trace
+```
+
+`--trace` also logs guest service calls; keep it to single-applet runs.
+
+## Command-line tools
+
+All tools live in the `zmaeeemu-tools` package:
+
+```bash
+cargo build --release -p zmaeeemu-tools
+```
+
+### `zmaee_info`
+
+```bash
+zmaee_info <APP> [--dir]
+```
+
+Prints applet ID, version, flags, name, icon name, UID, activation fields,
+declared screen range, selected screen size and payload size. `--dir` also
+prints the companion applet directory layout.
+
+### `zmaee_disasm`
+
+```bash
+zmaee_disasm <APP> [--start 0x188] [--count 64]
+```
+
+Disassembles `--count` ARM instructions starting at the guest address
+`--start`. Because guest addresses equal file offsets, `0x188` is the applet
+entry point.
+
+### `zmaee_headless`
+
+```bash
+zmaee_headless <APP> [--screen WxH] [--frames N] [--keys SCRIPT]
+               [--touch SCRIPT] [--save-dir DIR] [--trace] [--screenshot PATH]
+```
+
+Boots one applet without a window (default 30 frames), replays scripted input,
+composites the final frame, prints `frame WxH, nonblack/total non-black
+pixels, guest call failures, traps` and the unknown-slot list, and optionally
+writes a PNG screenshot.
+
+### `zmaee_regress`
+
+```bash
+zmaee_regress <ROOT> [--frames N] [--keys SCRIPT] [--touch SCRIPT]
+              [--save-dir DIR] [--screen WxH] [--shots DIR]
+              [--slots] [--strict] [--strict-calls] [--trace]
+```
+
+`<ROOT>` may be a single `.app` file or a directory of applets; for a
+directory it collects `.app` files directly inside it and the first `.app`
+(sorted by filename) in each first-level subdirectory. It runs every applet
+with the same script, creates `<save-dir>/<applet>/` for per-applet saves and
+prints boot status, non-black pixel count, failed guest calls, peak heap,
+unknown slots and a summary line.
+
+- `--strict` fails with a non-zero exit when any applet fails to boot.
+- `--strict-calls` also fails when any applet has failed guest calls or does
+  not boot.
+- `--shots DIR` writes one PNG per applet.
+- `--slots` prints the busiest service slots for each applet.
+
+## Scripted input syntax
+
+Both `zmaee_headless` and `zmaee_regress` accept `--keys` and `--touch`. Frame
+numbers are one-based and must be within `1..=frames`.
+
+- `--keys '20:down:25;22:up:25'` presses key code 25 (OK/centre) down on frame
+  20 and releases it on frame 22. The action is `down` or `up`; the key code
+  is the MTK code received by the guest. Omit the frame prefix
+  (`down:25;up:25`) to schedule both events on frame 1.
+- `--touch '10:120,160;12:150,160;14:up'` starts a contact at guest pixel
+  (120, 160) on frame 10, moves it to (150, 160) on frame 12 and lifts it on
+  frame 14. The contact stays down between samples; duplicate touch frames in
+  one script are rejected.
+
+When keys and touch are scheduled on the same frame, key events are delivered
+before the pointer update. See [Game Compatibility](Game-Compatibility.md) for
+the full regression commands and observed results.
