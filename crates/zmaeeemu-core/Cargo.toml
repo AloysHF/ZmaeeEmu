@@ -1,0 +1,18 @@
+[package]
+name = "zmaeeemu-core"
+description = "Platform-independent ZMAEE applet emulator core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unarm.workspace = true
+thiserror.workspace = true
+log.workspace = true
+serde.workspace = true
+armv4t_emu.workspace = true
+unifont.workspace = true
+image.workspace = true
+
+[dev-dependencies]
+cargo-husky = { version = "1", default-features = false, features = ["precommit-hook", "run-cargo-fmt", "run-cargo-clippy"] }

@@ -1,0 +1,33 @@
+name: Project site
+on:
+  push:
+    branches: [master]
+    paths: ['site/**', 'docs/images/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stage site and screenshots
+        run: |
+          mkdir -p out/pages
+          cp -r site/. out/pages/
+          cp -r docs/images out/pages/images
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: out/pages
+      - id: publish
+        uses: actions/deploy-pages@v5

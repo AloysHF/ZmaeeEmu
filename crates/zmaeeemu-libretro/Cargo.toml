@@ -1,0 +1,22 @@
+[package]
+name = "zmaeeemu-libretro"
+description = "ZMAEE applet emulator - Libretro core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# The cdylib is named after this target; the libretro buildbot and the release
+# workflows rename it to zmaeeemu_libretro.<ext> for RetroArch.
+name = "zmaeeemu"
+crate-type = ["cdylib", "staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+zmaeeemu-core.workspace = true
+anyhow.workspace = true
+log.workspace = true
+
+[features]
+# Nintendo Switch (libnx) build: see docs/RetroArch-Core.md.
+libnx = []

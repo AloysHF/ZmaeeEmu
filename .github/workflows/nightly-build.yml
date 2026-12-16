@@ -1,0 +1,12 @@
+name: Nightly packages
+on:
+  schedule:
+    - cron: '28 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    uses: ./.github/workflows/build.yml

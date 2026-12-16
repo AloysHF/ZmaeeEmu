@@ -1,0 +1,19 @@
+[package]
+name = "zmaeeemu"
+description = "ZMAEE applet emulator - desktop application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zmaeeemu"
+path = "src/main.rs"
+
+[dependencies]
+zmaeeemu-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+image.workspace = true
+env_logger.workspace = true
+log.workspace = true
+minifb.workspace = true

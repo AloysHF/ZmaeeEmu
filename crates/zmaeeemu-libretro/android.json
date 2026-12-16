@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "core": "zmaeeemu",
+  "so_name": "libzmaeeemu.so",
+  "system": "zmaee",
+  "display_name": { "en": "ZMAEE", "zh": "掌盟互娱" },
+  "short_name": "ZMAEE",
+  "manufacturer": "ZMAEE",
+  "supported_extensions": ["app"],
+  "firmware": [],
+  "input": { "preset": "dpad-ab-lr-select" },
+  "video": { "orientation": "portrait", "pixel_format": "rgb565" },
+  "notes": {
+    "en": "Open the unpacked .app with its resource directory intact.",
+    "zh": "请加载解包后的 .app 文件，并保留配套资源目录。"
+  }
+}

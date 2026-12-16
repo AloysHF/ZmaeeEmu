@@ -1,0 +1,31 @@
+[package]
+name = "zmaeeemu-tools"
+description = "ZMAEE applet inspector, disassembler, and headless harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zmaee_info"
+path = "src/bin/zmaee_info.rs"
+
+[[bin]]
+name = "zmaee_disasm"
+path = "src/bin/zmaee_disasm.rs"
+
+[[bin]]
+name = "zmaee_headless"
+path = "src/bin/zmaee_headless.rs"
+
+[dependencies]
+zmaeeemu-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+image.workspace = true
+env_logger.workspace = true
+log.workspace = true
+unarm.workspace = true
+
+[[bin]]
+name = "zmaee_regress"
+path = "src/bin/zmaee_regress.rs"

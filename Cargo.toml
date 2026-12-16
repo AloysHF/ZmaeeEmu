@@ -1,0 +1,44 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/zmaeeemu-core",
+    "crates/zmaeeemu",
+    "crates/zmaeeemu-libretro",
+    "crates/zmaeeemu-tools",
+]
+# The libretro buildbot runs a bare `cargo build --release --target <triple>` at
+# the repo root. Restrict the default build set to the libretro core so CI does
+# not try to cross-compile the standalone GUI binary (minifb needs
+# window system libraries). Explicit `-p` / `--workspace` selections are unaffected.
+default-members = ["crates/zmaeeemu-libretro"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+
+[workspace.dependencies]
+zmaeeemu-core = { path = "crates/zmaeeemu-core" }
+anyhow = "1"              # Error handling (ergonomic Result types)
+thiserror = "2"           # Error handling (custom error enums)
+log = "0.4"               # Logging facade
+serde = { version = "1", features = ["derive"] }  # Save-state serialization
+armv4t_emu = { version = "0.1.3", features = ["serde-serialize"] }  # Pure Rust ARMv4T/Thumb interpreter
+unarm = "2.3"             # ARM/Thumb disassembly (ARMv5TE completion, diagnostics)
+unifont = "1.1"           # Embedded Unicode bitmap font (text rendering)
+clap = { version = "4", features = ["derive"] }  # CLI argument parsing (standalone)
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif"] }  # PNG/JPEG/GIF decoding
+minifb = "0.29"           # Window creation and pixel rendering (standalone)
+env_logger = "0.11"       # Log output to stderr (standalone)
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+
+# EmulatorJS wasm core profile. Rust's prebuilt emscripten stdlib carries wasm
+# exception handling, which Binaryen's Asyncify pass rejects; panic=abort
+# produces an EH-free module. CI rebuilds std with -Zbuild-std on a nightly.
+[profile.wasm-release]
+inherits = "release"
+panic = "abort"
