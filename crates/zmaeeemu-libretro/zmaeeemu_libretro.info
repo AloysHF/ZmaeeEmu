@@ -22,6 +22,6 @@ hw_render = "false"
 needs_fullpath = "true"
 block_extract = "false"
 disk_control = "false"
-is_experimental = "true"
+is_experimental = "false"
 
 description = "ZmaeeEmu runs ZMAEE feature-phone .app applets. Load the .app from an unpacked directory so its companion files are available to the core."
