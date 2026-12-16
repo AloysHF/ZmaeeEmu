@@ -138,7 +138,10 @@ scripts/build-emulatorjs-core.sh
 
 The result is `out/zmaeeemu-emulatorjs.zip`. See
 [EmulatorJS Core](docs/EmulatorJS-Core.md) for requirements, bundle layout
-and hosting notes. The project site is a static screenshot gallery.
+and hosting notes. The project site (`site/`) contains the landing page with
+the compatibility gallery and `site/play.html`, a browser play page that loads
+the EmulatorJS runtime and core staged under `data/` and runs a local ZIP or
+`.app` file.
 
 ## Building
 

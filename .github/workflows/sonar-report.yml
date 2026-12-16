@@ -6,17 +6,12 @@ on:
   pull_request:
     branches: [master]
 
-permissions:
-  contents: read
-
 jobs:
   sonarqube:
     name: SonarQube Analysis
     runs-on: ubuntu-latest
     # Skip entirely for fork PRs — secrets are not available
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    env:
-      scan_enabled: ${{ secrets.SONAR_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,13 +32,11 @@ jobs:
         run: cargo build --workspace
 
       - name: Run tests with coverage
-        if: env.scan_enabled == 'true'
         run: |
           cargo install cargo-tarpaulin
           cargo tarpaulin --workspace --out xml --output-dir coverage
 
       - name: SonarQube Scan
-        if: env.scan_enabled == 'true'
         uses: SonarSource/sonarqube-scan-action@v9
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

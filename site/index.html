@@ -1,37 +1,430 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ZmaeeEmu · 掌盟互娱模拟器</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="ZmaeeEmu 用纯 Rust 运行掌盟互娱（ZMAEE）功能机 .app 应用：ARM/Thumb 解释内核、平台服务桥、RGB565 显示与文字、图像解码、存档覆盖层，以及桌面、RetroArch 与浏览器前端。">
+  <meta name="theme-color" content="#050b16">
+  <title>ZmaeeEmu — 让掌盟互娱应用在桌面与浏览器重生</title>
+  <link rel="icon" type="image/png" href="res/logo.png">
   <link rel="stylesheet" href="css/style.css">
   <script src="js/main.js" defer></script>
 </head>
 <body>
-  <header><strong>ZmaeeEmu</strong><a href="https://github.com/AloysHF/ZmaeeEmu">GitHub ↗</a></header>
-  <main>
-    <section>
-      <h1>掌盟互娱模拟器</h1>
-      <p>在桌面端或 RetroArch 中打开功能机的 <code>.app</code> 应用。请保留应用旁的资源文件和目录结构。</p>
-      <nav>
-        <a href="https://github.com/AloysHF/ZmaeeEmu#readme">运行说明</a>
-        <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/RetroArch-Core.md">RetroArch 核心</a>
-      </nav>
-    </section>
-    <section>
-      <h2>模拟器实测画面</h2>
-      <p>开发初期，部分应用存在花屏、输入或加载问题。点击截图可放大查看。</p>
-      <div class="gallery">
-        <a href="images/00000409.png"><img width="240" height="320" src="images/00000409.png" alt="雷霆战机截图">雷霆战机</a>
-        <a href="images/000003e8.png"><img width="240" height="320" src="images/000003e8.png" alt="古墓寻秦截图">古墓寻秦</a>
-        <a href="images/00001b62.png"><img width="240" height="320" src="images/00001b62.png" alt="三国情仇截图">三国情仇</a>
-        <a href="images/00000504.png"><img width="240" height="320" src="images/00000504.png" alt="恶魔城截图">恶魔城</a>
-        <a href="images/00000001.png"><img width="240" height="320" src="images/00000001.png" alt="跑跑卡丁截图">跑跑卡丁</a>
-        <a href="images/00000501.png"><img width="240" height="320" src="images/00000501.png" alt="猛男下楼截图">猛男下楼</a>
+
+  <!-- ================================ nav ================================ -->
+
+  <nav class="nav" id="navbar">
+    <div class="nav-inner container">
+      <a href="#top" class="brand">
+        <img src="res/logo.png" alt="ZmaeeEmu logo" width="34" height="34">
+        <span class="brand-name">ZmaeeEmu</span>
+        <span class="brand-tag" data-i18n="brand.tag">掌盟互娱模拟器</span>
+      </a>
+      <button class="nav-burger" id="nav-burger" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav-links">
+        <span></span>
+        <span></span>
+      </button>
+      <div class="nav-links" id="nav-links">
+        <a href="#features" data-i18n="nav.features">核心特性</a>
+        <a href="#gallery" data-i18n="nav.gallery">应用画廊</a>
+        <a href="#architecture" data-i18n="nav.architecture">技术架构</a>
+        <a href="#quickstart" data-i18n="nav.quickstart">快速开始</a>
+        <a href="play.html" class="nav-play" data-i18n="nav.play">在线试玩</a>
+        <button id="lang-toggle" class="lang-toggle" type="button" aria-label="Switch language">EN</button>
+        <a href="https://github.com/AloysHF/ZmaeeEmu" class="nav-github" target="_blank" rel="noopener">GitHub ↗</a>
       </div>
-      <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/Game-Compatibility.md">查看兼容性和复测步骤 →</a>
-    </section>
-  </main>
-  <dialog aria-label="截图预览"><form method="dialog"><button>关闭</button></form><img alt=""></dialog>
+    </div>
+  </nav>
+
+  <!-- ================================ hero ================================ -->
+
+  <header class="hero" id="top">
+    <div class="container">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <img class="hero-banner" src="res/logo-banner.png" alt="ZmaeeEmu logo banner" data-i18n-alt="hero.bannerAlt">
+          <span class="kicker">ZMAEE / .APP / PURE RUST</span>
+          <h1 data-i18n="hero.title">让掌盟互娱应用<br>在<span class="neon">桌面与浏览器</span>重生</h1>
+          <p class="lead" data-i18n="hero.lead">ZmaeeEmu 直接加载 <strong>.app</strong> 可执行容器，在纯 Rust 的 ARM/Thumb 内核中运行功能机的掌盟互娱（ZMAEE）应用，并补齐它们调用的平台服务：内存与字符串、定时器、图层显示、图像解码和文件系统。</p>
+          <div class="cta-row">
+            <a class="btn btn-play" href="play.html" data-i18n="hero.play">▶ 在线试玩</a>
+            <a class="btn btn-primary" href="https://github.com/AloysHF/ZmaeeEmu/releases/latest" target="_blank" rel="noopener" data-i18n="hero.download">下载最新版本</a>
+            <a class="btn btn-ghost" href="https://github.com/AloysHF/ZmaeeEmu" target="_blank" rel="noopener" data-i18n="hero.source">查看源码 ↗</a>
+          </div>
+          <ul class="hero-tags">
+            <li data-i18n="hero.tag1">纯 Rust 内核</li>
+            <li data-i18n="hero.tag2">ARM/Thumb 解释执行</li>
+            <li data-i18n="hero.tag3">240×320 · RGB565 · 20 fps</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual">
+          <div class="device-stage">
+            <div class="device-glow" aria-hidden="true"></div>
+            <span class="pixel p1" aria-hidden="true"></span>
+            <span class="pixel p2" aria-hidden="true"></span>
+            <span class="pixel p3" aria-hidden="true"></span>
+            <span class="pixel p4" aria-hidden="true"></span>
+            <span class="pixel p5" aria-hidden="true"></span>
+            <div class="device">
+              <div class="device-speaker" aria-hidden="true"></div>
+              <div class="device-screen">
+                <img src="images/00001b62.png" width="240" height="320" alt="三国情仇在 ZmaeeEmu 中运行的截图" data-i18n-alt="hero.shotAlt">
+                <div class="screen-bar" aria-hidden="true"><span>ZMAEE</span><span class="bars">▂▄▆ ▮</span></div>
+                <div class="screen-scan" aria-hidden="true"></div>
+              </div>
+              <div class="device-meta" aria-hidden="true"><span>240×320</span><span>RGB565 · 20 FPS</span></div>
+              <div class="device-keys" aria-hidden="true">
+                <div class="keys-soft">
+                  <span class="key soft"></span>
+                  <span class="key ok">OK</span>
+                  <span class="key soft"></span>
+                </div>
+                <div class="dpad">
+                  <span class="key up">▲</span>
+                  <span class="key left">◀</span>
+                  <span class="key center">●</span>
+                  <span class="key right">▶</span>
+                  <span class="key down">▼</span>
+                </div>
+                <div class="digits">
+                  <span class="key">1</span><span class="key">2</span><span class="key">3</span>
+                  <span class="key">4</span><span class="key">5</span><span class="key">6</span>
+                  <span class="key">7</span><span class="key">8</span><span class="key">9</span>
+                  <span class="key">*</span><span class="key">0</span><span class="key">#</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="device-caption" data-i18n="hero.note">实际捕获画面 · 75 帧脚本运行 · 0 失败调用</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- =============================== about =============================== -->
+
+  <section class="section section-alt" id="about">
+    <div class="container">
+      <div class="section-head">
+        <span class="kicker">// 01 — ABOUT</span>
+        <h2 class="section-title" data-i18n="about.title">什么是掌盟互娱 / ZMAEE 应用？</h2>
+      </div>
+      <div class="about-grid">
+        <div class="about-copy">
+          <p data-i18n="about.p1">掌盟互娱（ZMAEE）应用把原生 <strong>ARM/Thumb</strong> 机器码封装在 <code>.app</code> 容器中：392 字节（<code>0x188</code>）头部之后是位置相关负载，随应用一起分发的还有 <code>res/</code>、<code>data/</code>、资源包和位图/图标等伴随资源。</p>
+          <p data-i18n="about.p2">ZmaeeEmu 按文件偏移把应用映射进来宾内存，从入口 <code>0x188</code> 执行代码，并通过根 API 表与 Shell、文件、显示、图像等服务的 vtable 逐槽位桥接平台行为；同一套核心驱动桌面窗口、RetroArch 核心与浏览器构建。</p>
+        </div>
+        <div class="flow reveal">
+          <div class="flow-node">
+            <div class="flow-title" data-i18n="flow.1title">ZMAEE 平台</div>
+            <div class="flow-sub" data-i18n="flow.1sub">掌盟互娱功能机应用环境</div>
+          </div>
+          <div class="flow-arrow" aria-hidden="true">▼</div>
+          <div class="flow-node">
+            <div class="flow-title" data-i18n="flow.2title">.app 应用</div>
+            <div class="flow-sub" data-i18n="flow.2sub">392 字节头 · ARM/Thumb 代码 · 伴随资源</div>
+          </div>
+          <div class="flow-arrow" aria-hidden="true">▼</div>
+          <div class="flow-node highlight">
+            <div class="flow-title">ZmaeeEmu</div>
+            <div class="flow-sub" data-i18n="flow.3sub">桌面窗口 · RetroArch 核心 · 浏览器 WebAssembly</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============================== stats =============================== -->
+
+  <section class="section" id="stats">
+    <div class="container">
+      <div class="stats-grid reveal">
+        <div class="stat-item">
+          <div class="stat-number"><span data-count="25">25</span></div>
+          <div class="stat-label" data-i18n="stats.1label">验证语料应用</div>
+          <div class="stat-sub" data-i18n="stats.1sub">30 / 75 / 240 帧脚本零失败调用</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-number"><span data-count="240">240</span><span class="stat-suffix">×320</span></div>
+          <div class="stat-label" data-i18n="stats.2label">默认屏幕</div>
+          <div class="stat-sub" data-i18n="stats.2sub">RGB565 输出 · 20 fps</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-number"><span data-count="3">3</span></div>
+          <div class="stat-label" data-i18n="stats.3label">运行前端</div>
+          <div class="stat-sub" data-i18n="stats.3sub">Standalone · RetroArch · EmulatorJS</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-number"><span data-count="19">19</span></div>
+          <div class="stat-label" data-i18n="stats.4label">发布包</div>
+          <div class="stat-sub" data-i18n="stats.4sub">桌面、libretro 与浏览器产物</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== features ============================== -->
+
+  <section class="section section-alt" id="features">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="kicker">// 02 — FEATURES</span>
+        <h2 class="section-title" data-i18n="features.title">核心特性</h2>
+        <p class="section-sub" data-i18n="features.sub">从容器解析到显示与存档，每一层都按平台实际行为实现。</p>
+      </div>
+      <div class="features-grid">
+        <article class="feature-card reveal">
+          <div class="feature-top">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v10l8 4 8-4V7l-8-4Z"/><path d="m4 7 8 4 8-4M12 11v10"/></svg>
+            </span>
+            <span class="feature-index">01</span>
+          </div>
+          <h3 data-i18n="f1.title">.app 容器解析</h3>
+          <p data-i18n="f1.desc">校验 392 字节头、读取 applet 元数据与声明屏幕范围；负载映射后来宾地址等于文件偏移，原始头部保留在来宾内存中。</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-top">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg>
+            </span>
+            <span class="feature-index">02</span>
+          </div>
+          <h3 data-i18n="f2.title">ARM/Thumb 执行内核</h3>
+          <p data-i18n="f2.desc">纯 Rust 的 ARMv4T 解释器并补全 ARMv5TE 行为（interworking 分支、CLZ、DSP 乘法、双字传输）；每次回调恢复 SP 与状态，故障或指令预算耗尽时干净停机。</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-top">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+            </span>
+            <span class="feature-index">03</span>
+          </div>
+          <h3 data-i18n="f3.title">平台服务桥</h3>
+          <p data-i18n="f3.desc">根 API 表与 Shell、FileManager、Display、IImage、Surface、CBK 的 vtable：来宾堆、UTF-8/UCS-2 转换、字符串与数学、随机数、定时器、回调记录；未知槽位会被记录计数，不加载宿主 DLL。</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-top">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg>
+            </span>
+            <span class="feature-index">04</span>
+          </div>
+          <h3 data-i18n="f4.title">图层与中文文字</h3>
+          <p data-i18n="f4.desc">16 个图层槽，<code>Update</code> / <code>UpdateEx</code> 区域合成，填充、线段与裁剪，内嵌 16px Unicode 字形渲染 UCS-2 文本，以及带缩放、源裁剪、镜像/旋转与透明色的位块传输。</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-top">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 16-5-5-8 8"/></svg>
+            </span>
+            <span class="feature-index">05</span>
+          </div>
+          <h3 data-i18n="f5.title">图像解码与位图池</h3>
+          <p data-i18n="f5.desc">从伴随资源或内联字节解码 PNG、JPEG、GIF、BMP 与 <code>ZMBM</code>，填充 64 对来宾可见的 <code>IImage</code> / <code>IBitmap</code> 对象与独立像素缓冲区。</p>
+        </article>
+        <article class="feature-card reveal">
+          <div class="feature-top">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 8l3 2-3 2M12 12h4"/></svg>
+            </span>
+            <span class="feature-index">06</span>
+          </div>
+          <h3 data-i18n="f6.title">文件系统与多端前端</h3>
+          <p data-i18n="f6.desc">只读资源目录叠加可写存档层，句柄独立游标并在退出或重置时落盘；桌面窗口、libretro 核心与 EmulatorJS wasm 包共用同一核心，另有四个诊断与回归工具。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== gallery =============================== -->
+
+  <section class="section" id="gallery">
+    <div class="container">
+      <div class="section-head">
+        <span class="kicker">// 03 — GALLERY</span>
+        <h2 class="section-title" data-i18n="gallery.title">应用画廊</h2>
+        <p class="section-sub" data-i18n="gallery.sub">精选实测截图，点击可放大查看。完整逐项观察与复现脚本见兼容性文档。</p>
+      </div>
+      <div class="gallery-toolbar">
+        <span class="gallery-count" id="gallery-count" aria-live="polite"></span>
+        <div class="gallery-buttons">
+          <button class="gallery-button" id="gallery-prev" type="button" aria-label="上一屏" aria-controls="gallery-track">‹</button>
+          <button class="gallery-button" id="gallery-next" type="button" aria-label="下一屏" aria-controls="gallery-track">›</button>
+        </div>
+      </div>
+      <div class="gallery-track" id="gallery-track" role="region" tabindex="0" aria-label="应用截图" data-i18n-aria="gallery.trackAria"></div>
+      <noscript><p class="gallery-foot">启用 JavaScript 后可浏览应用画廊。</p></noscript>
+      <p class="gallery-foot"><span data-i18n="gallery.note">截图只证明对应帧被正常渲染；逐款状态、视觉缺陷与脚本见</span> <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/Game-Compatibility.md" target="_blank" rel="noopener" data-i18n="gallery.link">Game-Compatibility 文档</a></p>
+    </div>
+  </section>
+
+  <!-- =========================== architecture ============================= -->
+
+  <section class="section section-alt" id="architecture">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="kicker">// 04 — ARCHITECTURE</span>
+        <h2 class="section-title" data-i18n="arch.title">技术架构</h2>
+        <p class="section-sub" data-i18n="arch.sub">核心保持平台无关，前端各自负责窗口、输入与呈现。</p>
+      </div>
+      <div class="arch-diagram reveal">
+        <div class="arch-row">
+          <div class="arch-box">
+            <span class="arch-role">Standalone</span>
+            <strong class="arch-title">zmaeeemu</strong>
+            <span class="arch-sub" data-i18n="arch.f1">桌面窗口前端 · minifb / 鼠标触摸</span>
+          </div>
+          <div class="arch-box">
+            <span class="arch-role">RetroArch</span>
+            <strong class="arch-title">zmaeeemu-libretro</strong>
+            <span class="arch-sub" data-i18n="arch.f2">libretro 核心 · RGB565 / RetroPad / 指针</span>
+          </div>
+          <div class="arch-box">
+            <span class="arch-role">Browser</span>
+            <strong class="arch-title">wasm bundle</strong>
+            <span class="arch-sub" data-i18n="arch.f3">EmulatorJS WebAssembly 核心</span>
+          </div>
+          <div class="arch-box">
+            <span class="arch-role">CLI</span>
+            <strong class="arch-title">zmaeeemu-tools</strong>
+            <span class="arch-sub" data-i18n="arch.f4">诊断与回归工具</span>
+          </div>
+        </div>
+        <div class="arch-arrow" aria-hidden="true">▼</div>
+        <div class="arch-box arch-core">
+          <strong class="arch-title">zmaeeemu-core</strong>
+          <span class="arch-sub" data-i18n="arch.coreSub">平台无关的模拟器核心</span>
+          <div class="arch-chips">
+            <span class="chip" data-i18n="chip.format">.app 容器</span>
+            <span class="chip">cpu · ARM/Thumb</span>
+            <span class="chip" data-i18n="chip.machine">machine · 服务分发</span>
+            <span class="chip">gfx · <span data-i18n="chip.gfx">图层与文字</span></span>
+            <span class="chip">image · <span data-i18n="chip.image">解码</span></span>
+            <span class="chip">fs · <span data-i18n="chip.fs">存档覆盖</span></span>
+            <span class="chip">cbk · <span data-i18n="chip.cbk">资源包</span></span>
+          </div>
+        </div>
+        <div class="arch-arrow" aria-hidden="true">▼</div>
+        <div class="arch-row platforms">
+          <div class="arch-box"><strong>Windows</strong></div>
+          <div class="arch-box"><strong>macOS</strong></div>
+          <div class="arch-box"><strong>Linux</strong></div>
+          <div class="arch-box"><strong>Android · iOS · webOS</strong></div>
+          <div class="arch-box"><strong>Switch</strong></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================= quickstart ============================= -->
+
+  <section class="section" id="quickstart">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="kicker">// 05 — QUICK START</span>
+        <h2 class="section-title" data-i18n="qs.title">快速开始</h2>
+        <p class="section-sub" data-i18n="qs.sub">三条路径把 .app 应用跑起来：浏览器、桌面或 RetroArch。</p>
+      </div>
+      <div class="qs-grid">
+        <article class="qs-card reveal">
+          <h3><span class="qs-index">01</span><span data-i18n="qs1.title">在线试玩</span></h3>
+          <ol>
+            <li data-i18n="qs1.s1">打开试玩页，选择本机上的自包含 ZIP 包（.app 主程序与伴随资源保持原目录结构），或直接拖入页面。</li>
+            <li data-i18n="qs1.s2">EmulatorJS 加载 ZmaeeEmu WebAssembly 核心；文件只在浏览器本地处理，不会上传。</li>
+          </ol>
+          <pre><code data-i18n="qs1.code">play.html  ←  自包含 ZIP 包</code></pre>
+        </article>
+        <article class="qs-card reveal">
+          <h3><span class="qs-index">02</span><span data-i18n="qs2.title">桌面运行</span></h3>
+          <ol>
+            <li data-i18n="qs2.s1">从 Releases 下载独立程序，或从源码构建并运行：</li>
+            <li data-i18n="qs2.s2">保持 .app 与伴随资源的原始目录结构；可用鼠标左键模拟触摸与拖动。</li>
+          </ol>
+          <pre><code>cargo run --release -p zmaeeemu -- game.app</code></pre>
+        </article>
+        <article class="qs-card reveal">
+          <h3><span class="qs-index">03</span><span data-i18n="qs3.title">RetroArch 核心</span></h3>
+          <ol>
+            <li data-i18n="qs3.s1">构建核心，并把 zmaeeemu_libretro.info 放入 RetroArch 的 info/ 目录：</li>
+            <li data-i18n="qs3.s2">将产物重命名为 zmaeeemu_libretro.dll（Linux 为 .so，macOS 为 .dylib）放入 cores/，再把未打包的 .app 作为内容加载。</li>
+          </ol>
+          <pre><code>cargo build -p zmaeeemu-libretro --release</code></pre>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============================== play ================================ -->
+
+  <section class="section" id="play">
+    <div class="container">
+      <div class="play-cta reveal">
+        <div class="play-cta-visual">
+          <div class="cta-frame">
+            <img src="images/00000434.png" width="240" height="320" alt="反恐风暴运行截图" data-i18n-alt="play.alt" loading="lazy">
+          </div>
+        </div>
+        <div class="play-cta-copy">
+          <span class="play-cta-badge" data-i18n="play.badge">无需安装 · 浏览器直接运行</span>
+          <h2 data-i18n="play.title">在浏览器里试玩掌盟互娱应用</h2>
+          <p data-i18n="play.desc">选择本机的自包含 ZIP 包，EmulatorJS 会加载 ZmaeeEmu WebAssembly 核心在浏览器中运行：240×320 RGB565 画面、RetroPad 与键盘映射、鼠标/触屏指针。文件不会被上传。</p>
+          <a class="btn btn-play" href="play.html" data-i18n="play.button">▶ 进入试玩页</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =============================== footer =============================== -->
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a href="#top" class="footer-logo">
+            <img src="res/logo.png" alt="ZmaeeEmu logo" width="34" height="34">
+            <span>ZmaeeEmu</span>
+          </a>
+          <p class="footer-blurb" data-i18n="footer.blurb">纯 Rust 的掌盟互娱（ZMAEE）功能机应用模拟器。本站不分发任何游戏数据，请使用自己合法持有的 .app 与伴随资源文件。</p>
+        </div>
+        <div class="footer-col">
+          <h3 data-i18n="footer.project">项目</h3>
+          <a href="https://github.com/AloysHF/ZmaeeEmu" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/AloysHF/ZmaeeEmu/releases" target="_blank" rel="noopener" data-i18n="footer.releases">Releases 下载</a>
+          <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/Game-Compatibility.md" target="_blank" rel="noopener" data-i18n="footer.compat">应用兼容性</a>
+          <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/Game-File-Formats.md" target="_blank" rel="noopener" data-i18n="footer.formats">.app 文件格式</a>
+        </div>
+        <div class="footer-col">
+          <h3 data-i18n="footer.docs">文档</h3>
+          <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/Standalone-Emulator.md" target="_blank" rel="noopener" data-i18n="footer.standalone">独立模拟器</a>
+          <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/RetroArch-Core.md" target="_blank" rel="noopener" data-i18n="footer.retro">RetroArch 核心</a>
+          <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/EmulatorJS-Core.md" target="_blank" rel="noopener" data-i18n="footer.wasm">EmulatorJS 核心</a>
+          <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/architecture.md" target="_blank" rel="noopener" data-i18n="footer.arch">架构说明</a>
+        </div>
+        <div class="footer-col">
+          <h3 data-i18n="footer.community">社区</h3>
+          <a href="https://discord.gg/E4SQjXUkZy" target="_blank" rel="noopener">Discord</a>
+          <a href="https://qm.qq.com/q/LAO7DKAWUC" target="_blank" rel="noopener" data-i18n="footer.qq">QQ 群</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span data-i18n="footer.license">BSD 3-Clause License © 2026 Aloys. Built with 🦀 Rust.</span>
+        <span data-i18n="footer.era">向功能机小游戏时代致敬</span>
+      </div>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox" aria-label="截图预览" data-i18n-aria="lightbox.aria">
+    <form method="dialog" class="lightbox-close">
+      <button type="submit" aria-label="关闭预览" data-i18n-aria="lightbox.close">✕</button>
+    </form>
+    <figure>
+      <img id="lightbox-img" src="" alt="">
+      <figcaption id="lightbox-caption"></figcaption>
+    </figure>
+  </dialog>
+
 </body>
 </html>

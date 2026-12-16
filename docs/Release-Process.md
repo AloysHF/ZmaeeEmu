@@ -68,12 +68,17 @@ git push origin v0.2.0
 
 Pushing the tag triggers `.github/workflows/release.yml`, which:
 
-1. **Calls the reusable build workflow** (`.github/workflows/build.yml`) to
-   build standalone binaries and libretro cores on the desktop matrix, plus
-   the dedicated Android, iOS, webOS, Linux armhf, Switch 2, Switch 1 and
-   EmulatorJS jobs.
-2. **Creates a draft GitHub Release** with auto-generated release notes and
-   every `*.zip` and `*.tar.gz` artifact from the build jobs attached.
+1. **Builds the desktop matrix** — standalone binaries for Linux
+   x86_64/aarch64, macOS x86_64/aarch64 and Windows x86_64, plus libretro
+   cores for those targets and for Linux i686 / Windows i686 (core only).
+2. **Runs the platform jobs** for Android (four ABIs), iOS (device universal
+   library and simulator slice), webOS, Linux armhf, Switch 2 (libounce),
+   Switch 1 (libnx, linked into a RetroArch NRO) and EmulatorJS (wasm
+   bundles).
+3. **Creates a draft GitHub Release** with auto-generated release notes, a
+   download list in the release body, and every `*.zip` and `*.tar.gz`
+   package attached. The Switch 1 static library (`zmaeeemu-switch1-archive`)
+   is a workflow artifact only, not a release asset.
 
 ### 5. Review and publish the release
 
@@ -133,16 +138,32 @@ they have been run on a console; see
 
 ### Nightly builds
 
-Besides tagged releases, `.github/workflows/nightly-build.yml` calls the same
-build workflow every day at 19:28 UTC (03:28 Beijing) and on manual
-`workflow_dispatch`. It uploads the packages as GitHub Actions workflow
-artifacts only; it does not create or update a release. Download `zmaeeemu-emulatorjs.zip`
-from a run's artifacts if you want the browser bundle without a tag.
+Besides tagged releases, `.github/workflows/nightly-build.yml` (workflow name
+`Nightly Build`) rebuilds the same packages every day at 19:28 UTC (03:28
+Beijing), on every push to `master` and on manual `workflow_dispatch`. It runs
+the desktop matrix and all platform jobs itself, then deletes and recreates
+the rolling `nightly-build` GitHub prerelease (and tag) with the 19 `*.zip` and
+`*.tar.gz` packages attached, so the newest nightly packages and EmulatorJS
+bundle are always downloadable without a tag. Concurrent nightly runs cancel
+earlier ones in the same `nightly-<repository>` concurrency group. The Switch
+1 static library stays a workflow artifact of the run.
 
-The project site deployment (`.github/workflows/pages.yml`) is separate: it
-publishes `site/` and `docs/images/` to GitHub Pages on pushes to `master`
-that touch those paths (or on manual dispatch). It is a static screenshot
-gallery and does not download build artifacts.
+The project site deployment (`.github/workflows/pages.yml`, workflow name
+`Deploy to GitHub Pages`) runs on pushes to `master`, when a `Nightly Build`
+run completes, and on manual dispatch. It downloads the EmulatorJS 4.2.3
+runtime into `site/data/`, fetches `zmaeeemu-emulatorjs.zip` from the
+`nightly-build` release, copies `cores/*.data` and the build report into
+`site/data/cores/`, and verifies both `zmaeeemu-wasm.data` and
+`zmaeeemu-legacy-wasm.data` exist before publishing. `site/` is then copied to
+the deployment root and `docs/images/` is placed at `images/` so the gallery
+links resolve; the repository's `res/` assets remain available at `res/` for
+the site logo and banner. `site/index.html` is the landing page with the
+screenshot gallery, and `site/play.html` is the EmulatorJS play page that
+loads the staged `data/loader.js` and core and accepts a local ZIP or `.app`
+file (it has not been exercised with applets in a browser yet). If the nightly
+release does not have the core bundle yet (a push to `master` triggers both
+workflows at once), the deployment is skipped and the previous Pages
+deployment stays live until the Nightly Build completion triggers it again.
 
 ## Troubleshooting
 
@@ -150,10 +171,10 @@ gallery and does not download build artifacts.
 
 - Check the [Actions](https://github.com/AloysHF/ZmaeeEmu/actions) tab for the
   failed run
-- The build workflow installs the Linux desktop dependencies
-  (`libx11-dev`, `libxkbcommon-dev`, `libwayland-dev`) and the 32-bit Linux
-  dependencies (`gcc-multilib`) automatically; other dependencies such as
-  Emscripten, NDK, devkitA64 and the webOS toolchain are set up by their jobs
+- The workflow jobs install the Linux desktop dependencies (`libx11-dev`,
+  `libxkbcommon-dev`, `libwayland-dev`) and the 32-bit Linux dependencies
+  (`gcc-multilib`) automatically; other dependencies such as Emscripten, NDK,
+  devkitA64 and the webOS toolchain are set up by their jobs
 
 ### Re-triggering a release
 
@@ -178,8 +199,9 @@ the tag, otherwise the new run may conflict with the existing draft.
   workflow matches `v*`
 - The release workflow only triggers on tag pushes; manually dispatching a
   workflow from the Actions tab will not create a release
-- Remember that artifacts from `nightly-build.yml` are workflow artifacts, not
-  release assets
+- Artifacts from `nightly-build.yml` belong to the rolling `nightly-build`
+  prerelease, not to a versioned release; only tag pushes create the draft
+  version release
 
 ### Version mismatch in RetroArch
 

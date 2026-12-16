@@ -8,14 +8,20 @@ for `wasm32-unknown-emscripten`, linked against the pinned
 page loads at runtime.
 
 The core runs the same machine as the standalone emulator and RetroArch core
-in the browser's Emscripten virtual filesystem. This repository's project site
-(`site/`) is a static screenshot gallery; it does not host a browser player
-and the Pages workflow does not fetch the core bundle.
+in the browser's Emscripten virtual filesystem. The project site deployment
+(`.github/workflows/pages.yml`) stages the EmulatorJS runtime and this core
+bundle under `site/data/` from the rolling `nightly-build` release. The site's
+`play.html` page loads `data/loader.js` with `EJS_core = "zmaeeemu"` and lets
+the visitor pick a local self-contained ZIP or `.app` file; the page itself
+has not been exercised with applet files in a browser as part of the recorded
+verification.
 
 ## What you get
 
-The `build-emulatorjs` job in `.github/workflows/build.yml` publishes one
-workflow artifact and the release workflow attaches it to tagged releases:
+The `build-emulatorjs` job in `.github/workflows/nightly-build.yml` and
+`.github/workflows/release.yml` produces one package; the nightly workflow
+publishes it in the rolling `nightly-build` prerelease and the release
+workflow attaches it to tagged releases:
 
 | File | Contents |
 |------|----------|
@@ -138,8 +144,9 @@ in the page's memory while it is loaded.
 
 ## Building the bundle
 
-The `build-emulatorjs` job in `.github/workflows/build.yml` runs this
-automatically with Rust `nightly-2026-09-10` (with `rust-src`), Emscripten SDK
+The `build-emulatorjs` job in both `.github/workflows/nightly-build.yml` and
+`.github/workflows/release.yml` runs this automatically with Rust
+`nightly-2026-09-10` (with `rust-src`), Emscripten SDK
 `3.1.74`, `p7zip-full` and `zip`. To build locally you need an activated
 [emsdk](https://emscripten.org/docs/getting_started/downloads.html) (`emmake`
 and `emcc` in `PATH`), `7z`, `zip`, `git`, and the pinned nightly toolchain:

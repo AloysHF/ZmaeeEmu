@@ -7,8 +7,8 @@ been verified on a device.
 ## Install in RetroArch on Android
 
 1. Download `zmaeeemu-android-libretro.tar.gz` from the
-   [Releases](https://github.com/AloysHF/ZmaeeEmu/releases) page (or a nightly
-   workflow artifact). It contains:
+   [Releases](https://github.com/AloysHF/ZmaeeEmu/releases) page (or the
+   rolling `nightly-build` prerelease). It contains:
 
    ```
    zmaeeemu-android/

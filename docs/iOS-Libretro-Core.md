@@ -13,8 +13,8 @@ the core must be injected into the RetroArch IPA manually.
 
 - An iPhone or iPad and a current RetroArch IPA
 - `zmaeeemu-ios-libretro.tar.gz` from the
-  [Releases](https://github.com/AloysHF/ZmaeeEmu/releases) page (or a nightly
-  workflow artifact), containing:
+  [Releases](https://github.com/AloysHF/ZmaeeEmu/releases) page (or the
+  rolling `nightly-build` prerelease), containing:
 
   ```
   zmaeeemu-ios/

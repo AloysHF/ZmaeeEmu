@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="在浏览器中加载掌盟互娱（ZMAEE）自包含 ZIP 包或 .app 文件即可直接运行，无需安装。由 EmulatorJS 与 ZmaeeEmu WebAssembly 核心驱动。">
+  <meta name="theme-color" content="#050b16">
+  <title>在线试玩掌盟互娱应用 — ZmaeeEmu</title>
+  <link rel="icon" type="image/png" href="res/logo.png">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    [hidden] { display: none !important; }
+
+    .play-page {
+      min-height: 100vh;
+    }
+
+    .play-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 20px 24px;
+    }
+
+    .play-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-size: 1.05rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      text-decoration: none;
+    }
+
+    .play-brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      filter: drop-shadow(0 0 10px rgba(69, 227, 255, 0.5));
+    }
+
+    .play-header-links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 16px;
+    }
+
+    .play-header-links > a {
+      color: var(--muted);
+      font-size: 0.86rem;
+      text-decoration: none;
+      transition: color 0.2s;
+    }
+
+    .play-header-links > a:hover {
+      color: var(--cyan);
+    }
+
+    .play-main {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 8px 24px 64px;
+    }
+
+    .play-kicker {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+      color: var(--cyan);
+      font: 700 0.68rem/1.4 var(--mono);
+      letter-spacing: 0.2em;
+    }
+
+    .play-kicker::before {
+      content: "";
+      width: 20px;
+      height: 1px;
+      background: currentColor;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    .play-title {
+      margin: 0;
+      font-size: clamp(1.65rem, 4vw, 2.45rem);
+      font-weight: 800;
+      letter-spacing: -0.015em;
+      line-height: 1.2;
+    }
+
+    .play-title span {
+      background: linear-gradient(100deg, var(--cyan), #78bdff 40%, var(--violet) 72%, var(--magenta));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .play-subtitle {
+      max-width: 100%;
+      margin: 10px 0 22px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .play-subtitle code {
+      padding: 1px 5px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: rgba(69, 227, 255, 0.07);
+      color: var(--cyan);
+      font-size: 0.9em;
+    }
+
+    /* Stage: chamfered arcade panel matching the site's clipped-corner motif. */
+    .play-stage-shell {
+      position: relative;
+      padding: 1px;
+      background: linear-gradient(135deg, rgba(69, 227, 255, 0.62), rgba(26, 54, 93, 0.85) 36%, rgba(167, 139, 255, 0.55));
+      clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 24px 100%, 0 calc(100% - 24px));
+      filter: drop-shadow(0 24px 50px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 26px rgba(69, 227, 255, 0.14));
+    }
+
+    .play-stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      overflow: hidden;
+      background:
+        radial-gradient(620px 420px at 50% 42%, rgba(28, 182, 230, 0.12), transparent 70%),
+        repeating-linear-gradient(0deg, rgba(69, 227, 255, 0.02) 0 1px, transparent 1px 48px),
+        repeating-linear-gradient(90deg, rgba(69, 227, 255, 0.02) 0 1px, transparent 1px 48px),
+        #030a14;
+      clip-path: polygon(0 0, calc(100% - 24px) 0, 100% 24px, 100% 100%, 24px 100%, 0 calc(100% - 24px));
+    }
+
+    .play-stage > #game {
+      position: absolute;
+      inset: 0;
+    }
+
+    #game,
+    #game canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .play-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 13px;
+      padding: 26px;
+      text-align: center;
+      background:
+        radial-gradient(520px 320px at 50% 40%, rgba(28, 182, 230, 0.12), transparent 72%),
+        rgba(4, 10, 20, 0.93);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+    }
+
+    .play-overlay h2 {
+      margin: 0;
+      font-size: 1.24rem;
+      font-weight: 800;
+    }
+
+    .play-overlay p {
+      max-width: 58ch;
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+
+    .play-overlay strong {
+      color: var(--text);
+    }
+
+    .play-overlay code {
+      padding: 1px 5px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: rgba(69, 227, 255, 0.07);
+      color: var(--cyan);
+      font-size: 0.9em;
+    }
+
+    .play-overlay .btn {
+      cursor: pointer;
+    }
+
+    #play-picker input[hidden] {
+      display: none;
+    }
+
+    .play-picker-error {
+      color: #ff8c9e;
+      font-size: 0.82rem;
+    }
+
+    .play-picker-hint {
+      color: var(--faint);
+      font-size: 0.76rem;
+      line-height: 1.6;
+    }
+
+    .play-picker-hint a {
+      color: var(--cyan);
+    }
+
+    .play-stage.is-drop {
+      background:
+        radial-gradient(620px 420px at 50% 42%, rgba(69, 227, 255, 0.2), transparent 70%),
+        #041120;
+    }
+
+    .play-stage-shell:has(.is-drop) {
+      background: linear-gradient(135deg, var(--cyan), var(--violet), var(--magenta));
+    }
+
+    .play-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px 18px;
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: 0.82rem;
+      line-height: 1.8;
+    }
+
+    .play-controls kbd {
+      display: inline-block;
+      padding: 1px 6px;
+      border: 1px solid var(--line-2);
+      border-bottom-width: 2px;
+      border-radius: 4px;
+      background: rgba(11, 28, 53, 0.9);
+      color: #cfeaff;
+      font-size: 0.74rem;
+      line-height: 1.5;
+    }
+
+    .play-reset {
+      padding: 5px 14px;
+      border: 1px solid rgba(69, 227, 255, 0.35);
+      border-radius: 2px 10px 2px 10px;
+      background: rgba(69, 227, 255, 0.07);
+      color: var(--cyan);
+      font: inherit;
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s, color 0.2s;
+    }
+
+    .play-reset:hover {
+      border-color: var(--cyan);
+      background: rgba(69, 227, 255, 0.15);
+      color: #fff;
+    }
+
+    .play-note {
+      max-width: 74ch;
+      margin: 14px auto 0;
+      color: var(--faint);
+      font-size: 0.78rem;
+      line-height: 1.75;
+      text-align: center;
+    }
+
+    .play-note a {
+      color: var(--cyan);
+    }
+
+    .play-back {
+      margin-top: 26px;
+      text-align: center;
+      font-size: 0.8rem;
+    }
+
+    .play-back a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    .play-back a:hover {
+      color: var(--cyan);
+    }
+
+    @media (max-width: 640px) {
+      .play-header {
+        padding: 16px;
+      }
+
+      .play-header-links {
+        gap: 12px;
+      }
+
+      .play-header-links .optional {
+        display: none;
+      }
+
+      .play-main {
+        padding: 0 16px 40px;
+      }
+
+      .play-stage {
+        aspect-ratio: 3 / 4;
+      }
+
+      .play-stage.is-picking {
+        aspect-ratio: auto;
+        min-height: 400px;
+      }
+
+      .play-stage.is-picking #play-picker {
+        position: static;
+      }
+
+      .play-overlay {
+        justify-content: center;
+        justify-content: safe center;
+        gap: 10px;
+        padding: 18px 16px;
+        overflow-y: auto;
+        scrollbar-width: none;
+      }
+
+      .play-overlay::-webkit-scrollbar {
+        display: none;
+      }
+
+      .play-overlay h2 {
+        font-size: 1.08rem;
+      }
+
+      .play-overlay p {
+        font-size: 0.82rem;
+      }
+
+      .play-picker-hint {
+        font-size: 0.72rem;
+      }
+    }
+  </style>
+</head>
+<body class="play-page">
+
+  <header class="play-header">
+    <a href="index.html" class="play-brand">
+      <img src="res/logo.png" alt="ZmaeeEmu logo" width="34" height="34">
+      <span>ZmaeeEmu</span>
+    </a>
+    <nav class="play-header-links">
+      <a href="index.html" data-i18n="nav-back">返回首页</a>
+      <button id="lang-toggle" class="lang-toggle" type="button" aria-label="Switch language">EN</button>
+      <a href="https://github.com/AloysHF/ZmaeeEmu" class="optional" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </header>
+
+  <main class="play-main">
+    <span class="play-kicker">EMULATORJS · WASM · LOCAL FILES</span>
+    <h1 class="play-title" data-i18n="title">在线试玩 <span>掌盟互娱</span> 应用</h1>
+    <p class="play-subtitle" data-i18n="subtitle">选择本机上的自包含 <code>ZIP</code> 包（<code>.app</code> 与伴随资源保持原目录结构，也可直接选择单独的 <code>.app</code>）。由 <strong>EmulatorJS</strong> 与 ZmaeeEmu WebAssembly 核心在浏览器中运行，无需安装。</p>
+
+    <div class="play-stage-shell">
+      <div class="play-stage is-picking">
+        <div id="game"></div>
+
+        <div id="play-status" class="play-overlay" hidden>
+          <h2 data-i18n="status-title">正在加载核心…</h2>
+          <p data-i18n="status-desc">首次启动需要下载 WebAssembly 核心，请稍候。</p>
+        </div>
+
+        <div id="play-picker" class="play-overlay">
+          <h2 data-i18n="picker-title">选择应用包</h2>
+          <p data-i18n="picker-desc">请选择自包含的 <code>.zip</code> 包：<code>.app</code> 主程序与 <code>res/</code>、<code>data/</code>、资源包等放在同一目录并保留目录结构；选择后会自动加载核心。</p>
+          <label class="btn btn-play">
+            <span data-i18n="pick-game">选择 ZIP / .app</span>
+            <input id="game-file" type="file" accept=".zip,.app,application/zip,application/octet-stream" hidden>
+          </label>
+          <p id="play-picker-error" class="play-picker-error" hidden></p>
+          <p class="play-picker-hint" data-i18n="picker-hint">也可以把文件拖进窗口。文件只在浏览器本地处理，不会被上传。支持范围见 <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/Game-Compatibility.md" target="_blank" rel="noopener">兼容性记录</a>。</p>
+        </div>
+
+        <div id="play-error" class="play-overlay" hidden>
+          <h2 data-i18n="error-title">无法启动在线模拟器</h2>
+          <p data-i18n="error-text">EmulatorJS 运行时未部署（缺少 <code>data/loader.js</code> 或核心包）。请通过 Pages 部署流程生成 <code>site/data</code>，或直接使用独立版模拟器。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="play-controls">
+      <span data-i18n="ctrl-move"><kbd>方向键</kbd> / 十字键 移动</span>
+      <span data-i18n="ctrl-confirm"><kbd>Enter</kbd> / <kbd>A</kbd> 确认（OK）</span>
+      <span data-i18n="ctrl-soft"><kbd>Y</kbd> / <kbd>L</kbd> 左软键 · <kbd>B</kbd> / <kbd>Select</kbd> 右软键</span>
+      <span data-i18n="ctrl-call"><kbd>Start</kbd> 通话键</span>
+      <span data-i18n="ctrl-digits">数字层：<kbd>0</kbd>–<kbd>9</kbd>、<kbd>*</kbd>、<kbd>#</kbd>（键盘设备）</span>
+      <span data-i18n="ctrl-pointer">支持手柄与触屏</span>
+      <button id="play-reset" class="play-reset" type="button" data-i18n="reset" hidden>换一个应用</button>
+    </div>
+
+    <p class="play-note" data-i18n="note">在线试玩使用 <a href="https://emulatorjs.org" target="_blank" rel="noopener">EmulatorJS</a>。游戏数据不随本站分发，请使用自己合法持有的文件。浏览器核心随 nightly 构建发布，尚未纳入逐应用浏览器实测；想离线游玩？从 <a href="https://github.com/AloysHF/ZmaeeEmu/releases" target="_blank" rel="noopener">Releases</a> 下载独立模拟器或 RetroArch 核心。</p>
+
+    <p class="play-back"><a href="index.html" data-i18n="back">← 返回 ZmaeeEmu 首页</a></p>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var translations = {
+        zh: {
+          'meta-title': '在线试玩掌盟互娱应用 — ZmaeeEmu',
+          'meta-desc': '在浏览器中加载掌盟互娱（ZMAEE）自包含 ZIP 包或 .app 文件即可直接运行，无需安装。由 EmulatorJS 与 ZmaeeEmu WebAssembly 核心驱动。',
+          'nav-back': '返回首页',
+          'title': '在线试玩 <span>掌盟互娱</span> 应用',
+          'subtitle': '选择本机上的自包含 <code>ZIP</code> 包（<code>.app</code> 与伴随资源保持原目录结构，也可直接选择单独的 <code>.app</code>）。由 <strong>EmulatorJS</strong> 与 ZmaeeEmu WebAssembly 核心在浏览器中运行，无需安装。',
+          'status-title': '正在加载核心…',
+          'status-desc': '首次启动需要下载 WebAssembly 核心，请稍候。',
+          'picker-title': '选择应用包',
+          'picker-desc': '请选择自包含的 <code>.zip</code> 包：<code>.app</code> 主程序与 <code>res/</code>、<code>data/</code>、资源包等放在同一目录并保留目录结构；选择后会自动加载核心。',
+          'pick-game': '选择 ZIP / .app',
+          'picker-hint': '也可以把文件拖进窗口。文件只在浏览器本地处理，不会被上传。支持范围见 <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/Game-Compatibility.md" target="_blank" rel="noopener">兼容性记录</a>。',
+          'error-title': '无法启动在线模拟器',
+          'error-text': 'EmulatorJS 运行时未部署（缺少 <code>data/loader.js</code> 或核心包）。请通过 Pages 部署流程生成 <code>site/data</code>，或直接使用独立版模拟器。',
+          'ctrl-move': '<kbd>方向键</kbd> / 十字键 移动',
+          'ctrl-confirm': '<kbd>Enter</kbd> / <kbd>A</kbd> 确认（OK）',
+          'ctrl-soft': '<kbd>Y</kbd> / <kbd>L</kbd> 左软键 · <kbd>B</kbd> / <kbd>Select</kbd> 右软键',
+          'ctrl-call': '<kbd>Start</kbd> 通话键',
+          'ctrl-digits': '数字层：<kbd>0</kbd>–<kbd>9</kbd>、<kbd>*</kbd>、<kbd>#</kbd>（键盘设备）',
+          'ctrl-pointer': '支持手柄与触屏',
+          'reset': '换一个应用',
+          'note': '在线试玩使用 <a href="https://emulatorjs.org" target="_blank" rel="noopener">EmulatorJS</a>。游戏数据不随本站分发，请使用自己合法持有的文件。浏览器核心随 nightly 构建发布，尚未纳入逐应用浏览器实测；想离线游玩？从 <a href="https://github.com/AloysHF/ZmaeeEmu/releases" target="_blank" rel="noopener">Releases</a> 下载独立模拟器或 RetroArch 核心。',
+          'back': '← 返回 ZmaeeEmu 首页',
+          'invalid-game': '仅支持自包含的 .zip 或 .app 文件。'
+        },
+        en: {
+          'meta-title': 'Play ZMAEE Applications Online — ZmaeeEmu',
+          'meta-desc': 'Load a self-contained ZMAEE game ZIP or .app file in your browser, no install required. Powered by EmulatorJS and the ZmaeeEmu WebAssembly core.',
+          'nav-back': 'Back to Home',
+          'title': 'Play <span>ZMAEE</span> Applications Online',
+          'subtitle': 'Pick a local self-contained <code>ZIP</code> package (the <code>.app</code> and its companion resources with the original directory layout; a bare <code>.app</code> also works). <strong>EmulatorJS</strong> and the ZmaeeEmu WebAssembly core run it in the browser.',
+          'status-title': 'Loading core…',
+          'status-desc': 'The first launch downloads the WebAssembly core.',
+          'picker-title': 'Choose an application package',
+          'picker-desc': 'Pick a self-contained <code>.zip</code> package: keep the <code>.app</code> application and its <code>res/</code>, <code>data/</code> and resource packs in the same directory with the original layout. The core loads as soon as you choose it.',
+          'pick-game': 'Choose ZIP / .app',
+          'picker-hint': 'You can also drop the file onto the window. Files are processed locally in your browser and never uploaded. See the <a href="https://github.com/AloysHF/ZmaeeEmu/blob/master/docs/Game-Compatibility.md" target="_blank" rel="noopener">compatibility records</a> for tested support.',
+          'error-title': 'Unable to start the online emulator',
+          'error-text': 'The EmulatorJS runtime is not deployed (missing <code>data/loader.js</code> or the core bundle). Generate <code>site/data</code> through the Pages workflow, or use the standalone emulator.',
+          'ctrl-move': '<kbd>Arrows</kbd> / D-pad Move',
+          'ctrl-confirm': '<kbd>Enter</kbd> / <kbd>A</kbd> Confirm (OK)',
+          'ctrl-soft': '<kbd>Y</kbd> / <kbd>L</kbd> Left soft · <kbd>B</kbd> / <kbd>Select</kbd> Right soft',
+          'ctrl-call': '<kbd>Start</kbd> Call key',
+          'ctrl-digits': 'Number layer: <kbd>0</kbd>–<kbd>9</kbd>, <kbd>*</kbd>, <kbd>#</kbd> (keyboard device)',
+          'ctrl-pointer': 'Gamepad and touch supported',
+          'reset': 'Play another app',
+          'note': 'Online play uses <a href="https://emulatorjs.org" target="_blank" rel="noopener">EmulatorJS</a>. Game data is not distributed with this site, so use your own legally obtained files. The browser core ships with nightly builds and has not yet been verified title-by-title in a browser; prefer offline play? Download the standalone emulator or the RetroArch core from <a href="https://github.com/AloysHF/ZmaeeEmu/releases" target="_blank" rel="noopener">Releases</a>.',
+          'back': '← Back to the ZmaeeEmu home page',
+          'invalid-game': 'Only self-contained .zip or .app files are supported.'
+        }
+      };
+
+      var storageKey = 'zmaeeemu-site-lang';
+      var currentLang;
+      try {
+        currentLang = localStorage.getItem(storageKey) || 'zh';
+      } catch (error) {
+        currentLang = 'zh';
+      }
+      if (currentLang !== 'zh' && currentLang !== 'en') currentLang = 'zh';
+
+      var languageButton = document.getElementById('lang-toggle');
+      var description = document.querySelector('meta[name="description"]');
+
+      function applyLang(lang) {
+        currentLang = lang;
+        document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+        var t = translations[lang];
+
+        document.querySelectorAll('[data-i18n]').forEach(function (el) {
+          var key = el.getAttribute('data-i18n');
+          if (Object.prototype.hasOwnProperty.call(t, key)) el.innerHTML = t[key];
+        });
+
+        document.title = t['meta-title'];
+        if (description) description.setAttribute('content', t['meta-desc']);
+        languageButton.textContent = lang === 'zh' ? 'EN' : '中';
+        languageButton.setAttribute('aria-label', lang === 'zh' ? 'Switch to English' : '切换到中文');
+
+        try {
+          localStorage.setItem(storageKey, lang);
+        } catch (error) {
+          // Language persistence is optional in restricted browsing contexts.
+        }
+      }
+
+      var RUNTIME_PATH = 'data/';
+      var GAME_EXTENSIONS = /\.(zip|app)$/i;
+      var stage = document.querySelector('.play-stage');
+      var status = document.getElementById('play-status');
+      var picker = document.getElementById('play-picker');
+      var pickerError = document.getElementById('play-picker-error');
+      var error = document.getElementById('play-error');
+      var gameInput = document.getElementById('game-file');
+      var resetButton = document.getElementById('play-reset');
+      var booted = false;
+
+      function show(element) { element.hidden = false; }
+      function hide(element) { element.hidden = true; }
+
+      function fail(messageKey) {
+        pickerError.textContent = translations[currentLang][messageKey];
+        show(pickerError);
+      }
+
+      function boot(file) {
+        if (booted) return;
+        booted = true;
+        stage.classList.remove('is-picking');
+        hide(picker);
+        hide(error);
+        hide(pickerError);
+        show(status);
+
+        window.EJS_player = '#game';
+        window.EJS_core = 'zmaeeemu';
+        // A blob URL has no file name. EJS_gameName keeps the original
+        // extension so EmulatorJS extracts ZIP packages and hands the core
+        // the .app entry inside them; a bare .app is passed through as-is.
+        window.EJS_gameUrl = URL.createObjectURL(file);
+        window.EJS_gameName = file.name;
+        window.EJS_pathtodata = RUNTIME_PATH;
+        window.EJS_startOnLoaded = false;
+        window.EJS_backgroundColor = '#030a14';
+        if (currentLang === 'zh') window.EJS_language = 'zh-CN';
+
+        var runtime = document.createElement('script');
+        runtime.src = RUNTIME_PATH + 'loader.js';
+        runtime.onload = function () {
+          hide(status);
+          show(resetButton);
+        };
+        runtime.onerror = function () {
+          booted = false;
+          hide(status);
+          show(error);
+          show(resetButton);
+        };
+        document.body.appendChild(runtime);
+      }
+
+      function pick(file) {
+        if (!file || booted) return;
+        if (!GAME_EXTENSIONS.test(file.name)) {
+          fail('invalid-game');
+          return;
+        }
+        boot(file);
+      }
+
+      gameInput.addEventListener('change', function () {
+        pick(gameInput.files && gameInput.files[0]);
+      });
+
+      var dragDepth = 0;
+
+      document.addEventListener('dragenter', function (event) {
+        event.preventDefault();
+        if (booted) return;
+        dragDepth += 1;
+        stage.classList.add('is-drop');
+      });
+
+      document.addEventListener('dragover', function (event) {
+        event.preventDefault();
+      });
+
+      document.addEventListener('dragleave', function (event) {
+        event.preventDefault();
+        if (booted) return;
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) stage.classList.remove('is-drop');
+      });
+
+      document.addEventListener('drop', function (event) {
+        event.preventDefault();
+        dragDepth = 0;
+        stage.classList.remove('is-drop');
+        var files = event.dataTransfer && event.dataTransfer.files;
+        if (!files || files.length === 0) return;
+        pick(files[0]);
+      });
+
+      resetButton.addEventListener('click', function () {
+        window.location.reload();
+      });
+
+      languageButton.addEventListener('click', function () {
+        applyLang(currentLang === 'zh' ? 'en' : 'zh');
+      });
+
+      applyLang(currentLang);
+    })();
+  </script>
+</body>
+</html>

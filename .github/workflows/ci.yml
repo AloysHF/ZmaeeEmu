@@ -6,33 +6,39 @@ on:
   pull_request:
     branches: [master]
 
-permissions:
-  contents: read
-
 jobs:
   check:
-    name: Build and test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+    name: Check & Lint
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Install Linux window dependencies
-        if: runner.os == 'Linux'
+
+      - name: Install Linux build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxkbcommon-dev libwayland-dev
-      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - uses: swatinem/rust-cache@v2
+
+      - name: Cache Rust artifacts
+        uses: swatinem/rust-cache@v2
+
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Run Clippy
+
+      # The Switch features only build for aarch64-unknown-linux-gnu and are
+      # compiled in the Switch jobs; enabling them here trips their target gate.
+      - name: Run clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Build release binaries
+
+      - name: Build
         run: cargo build --workspace --release
+
+      - name: Build libretro core
+        run: cargo build -p zmaeeemu-libretro --release
+
       - name: Run tests
         run: cargo test --workspace

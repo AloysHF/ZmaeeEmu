@@ -11,11 +11,11 @@ yet, so nothing here is a support claim.
 
 The release workflow ships them as
 `zmaeeemu-switch2-libretro.tar.gz` and `zmaeeemu-switch1-libretro.tar.gz`; the
-nightly workflow runs the same build jobs and keeps them as workflow
-artifacts. The Switch 1 job also uploads the core archive itself as the
-`zmaeeemu-switch1-archive` artifact (`libzmaeeemu.a`). The libretro buildbot
-runs the Switch 2 and Switch 1 jobs in `.gitlab-ci.yml` with
-`allow_failure: true`.
+nightly workflow runs the same build jobs and publishes them as assets of the
+rolling `nightly-build` prerelease. The Switch 1 job also uploads the core
+archive itself as the `zmaeeemu-switch1-archive` workflow artifact
+(`libzmaeeemu.a`); it is not attached to releases. The libretro buildbot runs
+the Switch 2 and Switch 1 jobs in `.gitlab-ci.yml` with `allow_failure: true`.
 
 ## Switch 2 (libounce)
 
@@ -42,7 +42,8 @@ symbol or TLS problem fails the build instead of the console.
 RetroArch on Switch 1 does not load core files at runtime: each core NRO is a
 RetroArch build with that core statically linked, assembled from
 `libzmaeeemu.a` (the shape `make platform=libnx` gives the C cores in
-upstream). The `build-switch1` job in `.github/workflows/build.yml` runs inside
+upstream). The `build-switch1` job in `.github/workflows/nightly-build.yml` and
+`.github/workflows/release.yml` runs inside
 `devkitpro/devkita64:20260219` and builds the core as a static library
 (`--crate-type staticlib`, `--target aarch64-unknown-linux-gnu`,
 `--features libnx`, `RUSTFLAGS="-C target-cpu=cortex-a57"`), checks every
@@ -158,8 +159,8 @@ Switch 2 NRO: the build is ci-templates' `rust-libounce.yml` (the
 `libretro-build-libounce-aarch64` job in `.gitlab-ci.yml`), run in the
 `reallibretroretroarch/libretro-build-libounce-devkitpro` image, which has
 devkitA64, libounce, Rust nightly with `rust-src` and the newlib shim. The
-`build-switch2` job of `.github/workflows/build.yml` performs the same steps
-in a readable form:
+`build-switch2` job of `.github/workflows/nightly-build.yml` and
+`.github/workflows/release.yml` performs the same steps in a readable form:
 
 ```bash
 export OUNCE_SHARED=1
