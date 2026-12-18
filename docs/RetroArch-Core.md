@@ -18,6 +18,7 @@ installation, content loading, input, options and current limitations.
 | iOS | arm64, x86_64, arm64 simulator | CI package; see [iOS Libretro Core](iOS-Libretro-Core.md) |
 | webOS | armv7 | CI package |
 | Switch 1 / Switch 2 | aarch64 | CI experimental; see [Switch Libretro Core](Switch-Libretro-Core.md) |
+| PS Vita | armv7 | CI experimental; see [PS Vita Libretro Core](PSV-Libretro-Core.md) |
 | Browser (EmulatorJS) | wasm32-emscripten | CI bundle; see [EmulatorJS Core](EmulatorJS-Core.md) |
 
 Only the Windows x64 core has been verified in RetroArch so far. Cross-platform
