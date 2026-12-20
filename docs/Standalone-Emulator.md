@@ -91,10 +91,12 @@ final non-black pixel count to stderr.
 | Digits `0`–`9` | `0`–`9` |
 | `*` | `S` |
 | `#` | `A` |
+| Exit | `Escape` |
 
 Key transitions are sent as down/up MTK key events. `W` and `RightShift` are
-unused, and every guest key has exactly one physical key with no aliases. Use
-the window close button (or `--frames`) to exit.
+unused, and every guest key has exactly one physical key with no aliases. Press
+`Escape` (or use the window close button, or `--frames` in headless runs) to
+exit.
 
 The `--remap` option rebinds a guest key to any host key using
 `GUEST_KEY:KEY` syntax. Guest key names are `0`–`9`, `q` (left soft key),
