@@ -10,10 +10,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use minifb::{Key, MouseButton, MouseMode, Scale, Window, WindowOptions};
+use minifb::{MouseButton, MouseMode, Scale, Window, WindowOptions};
 use zmaeeemu_core::{AppPackage, BootOptions, InputEvent, ZmaeeMachine, FRAME_MS};
 
 mod gamepad;
+mod input;
+use input::{KeyboardMapper, RemapSpec};
 
 /// MTK key codes the applets receive in key events.
 mod mtk {
@@ -55,6 +57,9 @@ struct Args {
     /// Save the last frame as a PNG
     #[arg(long)]
     screenshot: Option<PathBuf>,
+    /// Remap a guest key in GUEST_KEY:KEY format
+    #[arg(long = "remap", value_name = "GUEST_KEY:KEY")]
+    remappings: Vec<RemapSpec>,
 }
 
 fn parse_screen(spec: &str) -> Result<(u32, u32)> {
@@ -76,37 +81,15 @@ fn scale_from(factor: usize) -> Scale {
     }
 }
 
-/// Maps a physical key to its phone key code.
-fn key_code(key: Key) -> Option<u32> {
-    Some(match key {
-        Key::Key0 => 0,
-        Key::Key1 => 1,
-        Key::Key2 => 2,
-        Key::Key3 => 3,
-        Key::Key4 => 4,
-        Key::Key5 => 5,
-        Key::Key6 => 6,
-        Key::Key7 => 7,
-        Key::Key8 => 8,
-        Key::Key9 => 9,
-        Key::Up => mtk::UP,
-        Key::Down => mtk::DOWN,
-        Key::Left => mtk::LEFT,
-        Key::Right => mtk::RIGHT,
-        Key::Z => mtk::SOFT_LEFT,
-        Key::X | Key::Backspace | Key::Escape => mtk::SOFT_RIGHT,
-        Key::Space | Key::Enter | Key::NumPadEnter => mtk::CENTER,
-        Key::S => mtk::STAR,
-        Key::D => mtk::POUND,
-        Key::Tab => mtk::CALL,
-        _ => return None,
-    })
-}
-
 /// Feeds this frame's merged keyboard and gamepad state into the guest, one
 /// event per transition.
-fn pump_keys(window: &Window, pad_keys: &[u32], machine: &mut ZmaeeMachine, held: &mut Vec<u32>) {
-    let mut wanted: Vec<u32> = window.get_keys().into_iter().filter_map(key_code).collect();
+fn pump_keys(
+    keyboard_keys: &[u32],
+    pad_keys: &[u32],
+    machine: &mut ZmaeeMachine,
+    held: &mut Vec<u32>,
+) {
+    let mut wanted = keyboard_keys.to_vec();
     for &code in pad_keys {
         if !wanted.contains(&code) {
             wanted.push(code);
@@ -200,6 +183,7 @@ fn main() -> Result<()> {
     let mut frames = 0u32;
     let limit = args.frames.unwrap_or(u32::MAX);
     let mut last = Instant::now();
+    let keyboard = KeyboardMapper::new(&args.remappings);
     let mut gamepad = gamepad::GamepadMapper::new();
 
     while frames < limit {
@@ -207,8 +191,9 @@ fn main() -> Result<()> {
             if !window.is_open() {
                 break;
             }
+            let keyboard_keys = keyboard.pressed_keys(|key| window.is_key_down(key));
             let pad_keys = gamepad.pressed_keys();
-            pump_keys(window, &pad_keys, &mut machine, &mut held);
+            pump_keys(&keyboard_keys, &pad_keys, &mut machine, &mut held);
             let point = if window.get_mouse_down(MouseButton::Left) && window.is_active() {
                 let (w, h) = window.get_size();
                 window
@@ -255,4 +240,30 @@ fn main() -> Result<()> {
         machine.framebuffer().len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_key_remappings() {
+        let args = Args::try_parse_from([
+            "zmaeeemu",
+            "game.app",
+            "--remap",
+            "enter:space",
+            "--remap",
+            "up:w",
+        ])
+        .unwrap();
+
+        assert_eq!(args.remappings.len(), 2);
+        assert_eq!(args.remappings[0].to_string(), "enter:space");
+    }
+
+    #[test]
+    fn rejects_invalid_key_remappings() {
+        assert!(Args::try_parse_from(["zmaeeemu", "game.app", "--remap", "enter:escape"]).is_err());
+    }
 }

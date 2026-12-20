@@ -48,6 +48,7 @@ zmaeeemu [OPTIONS] <APP>
 | `--frames <COUNT>` | integer | unlimited | Stop after this many frames |
 | `--window` | flag | off | Keep presenting frames in a window even with `--frames` |
 | `--screenshot <PATH>` | path | — | Save the final frame as a PNG |
+| `--remap <GUEST_KEY:KEY>` | `GUEST_KEY:KEY` | — | Remap a guest key to a host key. Repeatable. |
 
 Without `--frames`, a window opens and runs until it is closed. With
 `--frames` the run is headless by default; add `--window` to display those
@@ -93,6 +94,21 @@ final non-black pixel count to stderr.
 Key transitions are sent as down/up MTK key events. `Escape` acts as the
 right soft key, so use the window close button (or `--frames`) to exit.
 
+The `--remap` option rebinds a guest key to any host key using
+`GUEST_KEY:KEY` syntax. Guest key names are `0`–`9`, `q` (left soft key),
+`e` (right soft key), `enter` (OK / centre), `left`, `right`, `up`, `down`,
+`call`, `n` (`*`), and `m` (`#`); host keys use names such as `space`, `x`,
+`f1`, or `backspace`. Escape cannot be used as a remap target:
+
+```bash
+# Confirm with Space instead of Space/Enter
+zmaeeemu path/to/00000409.app --remap enter:space
+
+# Put the dpad on WASD and bind Call to C
+zmaeeemu path/to/00000409.app --remap up:w --remap down:s --remap left:a --remap right:d \
+  --remap call:c
+```
+
 ### Gamepad
 
 A connected physical gamepad uses the same RetroPad layout as the libretro
@@ -122,8 +138,7 @@ corresponding guest pixel; moving while held sends drag moves and releasing
 lifts the contact. Coordinates are scaled from the window size to the guest
 screen and clamped to its bounds. Idle mouse positions produce no events.
 
-There is no virtual keypad, key remapping or display filter in the standalone
-frontend.
+There is no virtual keypad or display filter in the standalone frontend.
 
 ## Save data
 
