@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use minifb::{MouseButton, MouseMode, Scale, Window, WindowOptions};
+use minifb::{Key, MouseButton, MouseMode, Scale, Window, WindowOptions};
 use zmaeeemu_core::virtual_keypad::{self, KeypadHold, Layout};
 use zmaeeemu_core::{AppPackage, BootOptions, InputEvent, ZmaeeMachine, FRAME_MS};
 
@@ -243,7 +243,7 @@ fn main() -> Result<()> {
 
     while frames < limit {
         if let Some(window) = window.as_mut() {
-            if !window.is_open() {
+            if !window.is_open() || window.is_key_down(Key::Escape) {
                 break;
             }
             let keyboard_keys = keyboard.pressed_keys(|key| window.is_key_down(key));
