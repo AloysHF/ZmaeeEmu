@@ -65,16 +65,21 @@ Load failures are reported through RetroArch's message callback
   `base_width`/`base_height`, aspect ratio and a 20 fps timing rate
   (`FRAME_MS = 50`). The video callback receives the presented frame with
   stride `width * 2` bytes, including the same bytes as the headless runner.
+  With `Virtual Keypad` enabled the presented canvas appends the keypad dock
+  below the guest screen and geometry is updated through `SET_GEOMETRY`.
 - **Input** — RetroPad port 0, keyboard (`RETRO_DEVICE_KEYBOARD`) and pointer
-  device port 0; input descriptors are registered for the RetroPad mapping.
+  device port 0; input descriptors are registered for the RetroPad layout and
+  pointer/keypad input.
 - **Reset** — flushes pending saves and boots a fresh machine with the same
   screen size, save directory and debug-log setting.
 - **Saves** — guest file writes are stored under
   `<frontend save directory>/zmaeeemu/<applet-id>/` when the frontend provides
   a save directory, otherwise under the platform temporary directory. See
   [Game File Formats](Game-File-Formats.md#save-data).
-- **Core option** — `CPU/HLE Debug Logging` (`zmaeeemu_debug_logging`:
-  `disabled` default, `enabled`) controls guest service tracing.
+- **Core options** — `CPU/HLE Debug Logging` (`zmaeeemu_debug_logging`:
+  `disabled` default, `enabled`) controls guest service tracing; `Virtual
+  Keypad` (`zmaeeemu_virtual_keypad`: `disabled` default, `enabled`) appends
+  the clickable 20-key phone keypad dock below the guest screen.
 - **Input polling** — changes between frames generate key down/up and touch
   down/move/up events; held keys are released when no longer reported.
 
@@ -85,8 +90,7 @@ Not implemented in the core:
   and serialize/unserialize return `false`.
 - **Cheats and memory exposure** — `cheats = false`,
   `memory_descriptors = false`, memory accessors return null/0.
-- **Virtual keypad / filters** — no on-screen keypad option and no display
-  filters.
+- **Display filters** — no display filters.
 
 ## Controls
 
@@ -134,6 +138,13 @@ The pointer device on **port 0** supplies touchscreen presses and drags.
 contact at the last reported position. Coordinates are clamped to the guest
 raster; repeated identical samples emit no duplicate events. The frontend must
 provide normalized pointer coordinates.
+
+When `Virtual Keypad` is enabled, pointer coordinates are normalized against
+the full presented canvas (game screen plus dock). Presses below the guest
+screen hit the keypad buttons (`L`, `R`, D-pad, `OK`, `C`, `1`–`9`, `0`, `*`,
+`#`) and hold that guest key while pressed; presses on the guest area continue
+to send touch contacts. The dock covers all 20 guest keys and combines with
+RetroPad and keyboard states as a logical OR per guest key.
 
 ## Reset and save directory
 

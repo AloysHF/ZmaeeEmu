@@ -290,7 +290,7 @@ callbacks use the callback convention and budgets above.
   title.
 - Multi-line text layout, custom fonts, and parts of the extended display and
   system-service surface remain incomplete.
-- No audio output, no save-state serialization, and no virtual keypad.
+- No audio output and no save-state serialization.
 - Cross-platform packages other than the Windows x64 verification runs need
   on-device testing. See [RetroArch Core](RetroArch-Core.md) and the
   platform-specific guides.

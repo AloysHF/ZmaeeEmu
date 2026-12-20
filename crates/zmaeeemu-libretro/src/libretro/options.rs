@@ -8,11 +8,13 @@ use std::ptr;
 
 /// Option keys exposed to the frontend.
 pub const OPTION_DEBUG_LOGGING: &CStr = c"zmaeeemu_debug_logging";
+pub const OPTION_VIRTUAL_KEYPAD: &CStr = c"zmaeeemu_virtual_keypad";
 
 /// Resolved core option values.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CoreOptions {
     pub debug_logging: bool,
+    pub virtual_keypad: bool,
 }
 
 /// Register the core's configurable options with the frontend.
@@ -31,11 +33,15 @@ pub fn set_core_options() {
 }
 
 /// The option list advertised to the frontend, terminated by a null entry.
-fn core_option_variables() -> [retro_variable; 2] {
+fn core_option_variables() -> [retro_variable; 3] {
     [
         retro_variable {
             key: OPTION_DEBUG_LOGGING.as_ptr(),
             value: c"CPU/HLE Debug Logging; disabled|enabled".as_ptr(),
+        },
+        retro_variable {
+            key: OPTION_VIRTUAL_KEYPAD.as_ptr(),
+            value: c"Virtual Keypad; disabled|enabled".as_ptr(),
         },
         // Terminator.
         retro_variable {
@@ -91,6 +97,13 @@ pub fn read_core_options(mut get: impl FnMut(&CStr) -> Option<String>) -> CoreOp
             options.debug_logging = false;
         }
     }
+    if let Some(keypad) = get(OPTION_VIRTUAL_KEYPAD) {
+        if keypad == "enabled" {
+            options.virtual_keypad = true;
+        } else if keypad == "disabled" {
+            options.virtual_keypad = false;
+        }
+    }
     options
 }
 
@@ -136,6 +149,15 @@ mod tests {
             options,
             CoreOptions {
                 debug_logging: true,
+                virtual_keypad: false,
+            }
+        );
+        let options = read_core_options(fake_get(&[(OPTION_VIRTUAL_KEYPAD, "enabled")]));
+        assert_eq!(
+            options,
+            CoreOptions {
+                debug_logging: false,
+                virtual_keypad: true,
             }
         );
     }

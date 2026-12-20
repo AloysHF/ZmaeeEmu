@@ -100,8 +100,10 @@ target/release/zmaee_headless path/to/game.app --save-dir drag-save --frames 125
 - Extended library requests and unsupported service slots return diagnostic
   trap-backed guest objects or neutral values; they do not load host code or
   perform purchases or network access.
-- There is no virtual phone keypad; keyboard, RetroPad and pointer input are
-  described in [Standalone Emulator](Standalone-Emulator.md) and
+- The standalone frontend and libretro core both offer an optional virtual
+  phone keypad (`--virtual-keypad` / `Virtual Keypad` core option); keyboard,
+  RetroPad and pointer input are described in
+  [Standalone Emulator](Standalone-Emulator.md) and
   [RetroArch Core](RetroArch-Core.md).
 - Applets must be unpacked with their companion resources; see
   [Game File Formats](Game-File-Formats.md#companion-resources).

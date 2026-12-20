@@ -48,6 +48,7 @@ zmaeeemu [OPTIONS] <APP>
 | `--frames <COUNT>` | integer | unlimited | Stop after this many frames |
 | `--window` | flag | off | Keep presenting frames in a window even with `--frames` |
 | `--screenshot <PATH>` | path | — | Save the final frame as a PNG |
+| `--virtual-keypad` | flag | off | Draw an interactive 20-key phone keypad below the game screen. |
 | `--remap <GUEST_KEY:KEY>` | `GUEST_KEY:KEY` | — | Remap a guest key to a host key. Repeatable. |
 
 Without `--frames`, a window opens and runs until it is closed. With
@@ -133,12 +134,28 @@ the chords type the numeric keypad.
 
 ### Touchscreen
 
-Holding the left mouse button over the window sends a touch contact at the
+Holding the left mouse button over the game area sends a touch contact at the
 corresponding guest pixel; moving while held sends drag moves and releasing
 lifts the contact. Coordinates are scaled from the window size to the guest
 screen and clamped to its bounds. Idle mouse positions produce no events.
 
-There is no virtual keypad or display filter in the standalone frontend.
+### Virtual keypad
+
+`--virtual-keypad` appends a phone-shaped 3×7 keypad dock below the game
+screen and grows the window accordingly. It exposes all 20 guest keys: `L`/`R`
+soft keys, the D-pad with `OK`, `C` (call), digits `1`–`9`/`0`, `*` and `#`.
+Clicking a key holds it while the mouse button is down and releases it when
+released; keyboard, gamepad and keypad presses combine as a logical OR per
+guest key. While the keypad dock is enabled, clicks below the game area drive
+the dock instead of sending touch contacts, and clicks on the game area still
+send touch pointers. The same dock is available in the libretro core through
+the `Virtual Keypad` core option.
+
+```bash
+zmaeeemu path/to/00000409.app --virtual-keypad
+```
+
+There is no display filter in the standalone frontend.
 
 ## Save data
 

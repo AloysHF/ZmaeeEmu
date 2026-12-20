@@ -81,8 +81,9 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
   generation clamped to the guest screen; 50 ms frame pacing (20 fps); a guest
   clock driven by elapsed frame time plus executed instructions.
 - **Frontends** — standalone desktop window (minifb, keyboard with
-  `--remap GUEST_KEY:KEY` key remapping, mouse-as-touch, PNG screenshot),
-  libretro core (RGB565 video, RetroPad/keyboard/pointer input, reset,
+  `--remap GUEST_KEY:KEY` key remapping, mouse-as-touch, optional
+  `--virtual-keypad` dock, PNG screenshot), libretro core (RGB565 video,
+  RetroPad/keyboard/pointer input, `Virtual Keypad` core option, reset,
   frontend save directory, debug-log core option), and an EmulatorJS
   WebAssembly bundle build script.
 - **Tooling** — `zmaee_info`, `zmaee_disasm`, `zmaee_headless` and
@@ -232,11 +233,14 @@ the chords type the numeric keypad. In RetroArch, the keyboard also supplies
 digits, `*`, `#`, `Enter`/`NumPad Enter` and `Backspace`/`Escape` as before;
 keyboard arrows are not polled.
 
-There is no virtual phone keypad. The standalone window accepts repeatable
-`--remap GUEST_KEY:KEY` entries (for example `--remap enter:space`) to rebind
-guest keys; guest key names are `0`–`9`, `q`, `e`, `enter`, `left`, `right`,
-`up`, `down`, `call`, `n` (`*`) and `m` (`#`). In RetroArch, enable **Game
-Focus** so keyboard digits and symbols reach the core.
+The standalone window draws a clickable 20-key phone keypad dock below the
+game with `--virtual-keypad`; the libretro core exposes the same dock through
+the `Virtual Keypad` core option and lets the pointer click its buttons. The
+standalone window also accepts repeatable `--remap GUEST_KEY:KEY` entries (for
+example `--remap enter:space`) to rebind guest keys; guest key names are
+`0`–`9`, `q`, `e`, `enter`, `left`, `right`, `up`, `down`, `call`, `n` (`*`)
+and `m` (`#`). In RetroArch, enable **Game Focus** so keyboard digits and
+symbols reach the core.
 
 ## Game Compatibility
 

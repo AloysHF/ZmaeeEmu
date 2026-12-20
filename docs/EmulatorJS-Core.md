@@ -132,7 +132,10 @@ The core also polls the libretro keyboard device (`0`–`9`, `*`, `#`, Enter,
 Backspace/Escape) and the pointer device on port 0, as described under
 [RetroArch Core controls](RetroArch-Core.md#controls); whether raw keyboard
 and pointer events reach the core depends on the EmulatorJS runtime and its
-control settings. There is no virtual phone keypad in the core itself.
+control settings. The core exposes the `Virtual Keypad` core option (disabled
+by default) which appends a clickable 20-key phone keypad dock; whether the
+EmulatorJS UI exposes that option and forwards pointer clicks depends on the
+host build.
 
 ## Saves and states
 
@@ -186,7 +189,9 @@ core files.
 - No audio: the core reports no audio output and `sample_rate` is `0.0`.
 - No save states and no persistent saves in the browser: guest writes stay in
   the page's memory.
-- No virtual phone keypad in the core; digits and symbols are only reachable
-  through the libretro keyboard device if the EmulatorJS runtime forwards it.
+- The `Virtual Keypad` core option is disabled by default; digits and symbols
+  are reachable through RetroPad, the libretro keyboard device if the
+  EmulatorJS runtime forwards it, or the virtual keypad dock when the frontend
+  exposes the core option and forwards pointer clicks.
 - Applets with companion resources require those files to be mounted next to
   the `.app` in the virtual filesystem.

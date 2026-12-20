@@ -10,6 +10,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
+use zmaeeemu_core::virtual_keypad::{self, KeypadHold, Layout};
 use zmaeeemu_core::{AppPackage, BootOptions, InputEvent, ZmaeeMachine, FRAME_MS};
 
 use super::callbacks;
@@ -46,7 +47,11 @@ struct Emulator {
     /// Key codes currently held down, so a released key only reports once.
     held: Vec<u32>,
     /// Reused frame buffer handed to the frontend as RGB565.
-    frame: Vec<u8>,
+    frame: Vec<u16>,
+    /// Pointer-selected virtual keypad button, if any.
+    keypad: KeypadHold,
+    /// Last geometry reported to the frontend.
+    presented_size: (u32, u32),
 }
 
 impl Emulator {
@@ -241,12 +246,71 @@ fn pointer_axis(value: i16, extent: u32) -> u32 {
     (scaled * extent / 65534).min(extent.saturating_sub(1))
 }
 
+/// Height of the presented canvas: the guest screen plus the keypad dock when
+/// enabled.
+fn presented_height(virtual_keypad: bool, width: u32, height: u32) -> u32 {
+    if virtual_keypad {
+        Layout::canvas_height(width, height)
+    } else {
+        height
+    }
+}
+
+fn notify_display_geometry(emulator: &mut Emulator) {
+    let (width, height) = emulator.screen();
+    let presented = presented_height(emulator.options.virtual_keypad, width, height);
+    if emulator.presented_size == (width, presented) {
+        return;
+    }
+    let geometry = retro_game_geometry {
+        base_width: width,
+        base_height: presented,
+        max_width: 1024,
+        max_height: presented_height(true, width, height).max(1024),
+        aspect_ratio: width as f32 / presented as f32,
+    };
+    callbacks::environment(
+        RETRO_ENVIRONMENT_SET_GEOMETRY,
+        &geometry as *const _ as *mut c_void,
+    );
+    emulator.presented_size = (width, presented);
+}
+
 fn update_input(emulator: &mut Emulator) {
     callbacks::input_poll();
     let pad = |id: u32| callbacks::input_state(0, RETRO_DEVICE_JOYPAD, 0, id) != 0;
     let analog = |index: u32, id: u32| callbacks::input_state(0, RETRO_DEVICE_ANALOG, index, id);
     let keyboard = |id: u32| callbacks::input_state(0, RETRO_DEVICE_KEYBOARD, 0, id) != 0;
-    let wanted = desired_keys(pad, analog, keyboard);
+    let mut wanted = desired_keys(pad, analog, keyboard);
+
+    let pointer = |id| callbacks::input_state(0, RETRO_DEVICE_POINTER, 0, id);
+    let (width, height) = emulator.screen();
+    let presented = presented_height(emulator.options.virtual_keypad, width, height);
+    let point = if pointer(RETRO_DEVICE_ID_POINTER_PRESSED) != 0 {
+        let x = pointer_axis(pointer(RETRO_DEVICE_ID_POINTER_X), width);
+        let y = pointer_axis(pointer(RETRO_DEVICE_ID_POINTER_Y), presented);
+        if emulator.options.virtual_keypad && y >= height {
+            emulator.keypad.set(
+                Layout::new(width, height)
+                    .button_at(x as i32, y as i32)
+                    .map(|button| button.key),
+            );
+            None
+        } else {
+            emulator.keypad.clear();
+            Some((x, y.min(height.saturating_sub(1))))
+        }
+    } else {
+        emulator.keypad.clear();
+        None
+    };
+    if let Some(key) = emulator.keypad.held() {
+        if !wanted.contains(&key) {
+            wanted.push(key);
+        }
+        wanted.sort_unstable();
+        wanted.dedup();
+    }
 
     for &held in emulator.held.clone().iter() {
         if !wanted.contains(&held) {
@@ -259,18 +323,10 @@ fn update_input(emulator: &mut Emulator) {
         }
     }
     emulator.held = wanted;
-    let pointer = |id| callbacks::input_state(0, RETRO_DEVICE_POINTER, 0, id);
-    let (width, height) = emulator.screen();
-    let point = (pointer(RETRO_DEVICE_ID_POINTER_PRESSED) != 0).then(|| {
-        (
-            pointer_axis(pointer(RETRO_DEVICE_ID_POINTER_X), width),
-            pointer_axis(pointer(RETRO_DEVICE_ID_POINTER_Y), height),
-        )
-    });
     emulator.machine.update_pointer(point);
 }
 
-fn input_descriptors() -> [retro_input_descriptor; 16] {
+fn input_descriptors() -> [retro_input_descriptor; 17] {
     let d = |id: u32, description: &'static CStr| retro_input_descriptor {
         port: 0,
         device: RETRO_DEVICE_JOYPAD,
@@ -294,6 +350,13 @@ fn input_descriptors() -> [retro_input_descriptor; 16] {
         d(RETRO_DEVICE_ID_JOYPAD_R2, c"Hash (#) key"),
         d(RETRO_DEVICE_ID_JOYPAD_L3, c"Call key"),
         d(RETRO_DEVICE_ID_JOYPAD_SELECT, c"Number layer (hold)"),
+        retro_input_descriptor {
+            port: 0,
+            device: RETRO_DEVICE_POINTER,
+            index: 0,
+            id: 0,
+            description: c"Touch screen / Virtual keypad".as_ptr(),
+        },
         retro_input_descriptor {
             port: 0,
             device: RETRO_DEVICE_NONE,
@@ -402,14 +465,20 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut retro_system_av_inf
             zmaeeemu_core::consts::DEFAULT_SCREEN_H,
         ),
     };
+    let virtual_keypad = unsafe {
+        (*ptr::addr_of!(EMULATOR))
+            .as_ref()
+            .is_some_and(|e| e.options.virtual_keypad)
+    };
+    let presented = presented_height(virtual_keypad, width, height);
     unsafe {
         *info = retro_system_av_info {
             geometry: retro_game_geometry {
                 base_width: width,
-                base_height: height,
+                base_height: presented,
                 max_width: 1024,
-                max_height: 1024,
-                aspect_ratio: width as f32 / height as f32,
+                max_height: presented_height(true, width, height).max(1024),
+                aspect_ratio: width as f32 / presented as f32,
             },
             timing: retro_system_timing {
                 fps: 1000.0 / FRAME_MS as f64,
@@ -459,6 +528,8 @@ pub unsafe extern "C" fn retro_load_game(info: *const retro_game_info) -> bool {
             options,
             held: Vec::new(),
             frame: Vec::new(),
+            keypad: KeypadHold::new(),
+            presented_size: (0, 0),
         });
     }
     true
@@ -484,21 +555,38 @@ pub extern "C" fn retro_unload_game() {
 pub extern "C" fn retro_run() {
     guard((), |emulator| {
         if options::core_options_changed() {
+            let previous_keypad = emulator.options.virtual_keypad;
             emulator.options = options::read_core_options(options::get_core_option);
             logger::set_debug_logging(emulator.options.debug_logging);
+            if emulator.options.virtual_keypad != previous_keypad {
+                emulator.keypad.clear();
+            }
         }
         update_input(emulator);
         emulator.machine.run_frame(FRAME_MS);
+        notify_display_geometry(emulator);
 
         let (width, height) = emulator.screen();
+        let presented = presented_height(emulator.options.virtual_keypad, width, height);
+        let pixels = emulator.machine.framebuffer();
         emulator.frame.clear();
-        emulator
-            .frame
-            .extend_from_slice(&emulator.machine.gfx.rgb565_bytes());
+        emulator.frame.extend_from_slice(pixels);
+        if emulator.options.virtual_keypad {
+            emulator
+                .frame
+                .resize(width as usize * presented as usize, 0);
+            virtual_keypad::draw(
+                &mut emulator.frame,
+                width,
+                presented,
+                height,
+                emulator.keypad.held(),
+            );
+        }
         callbacks::video_refresh(
             emulator.frame.as_ptr() as *const c_void,
             width,
-            height,
+            presented,
             width as usize * 2,
         );
     });
@@ -521,6 +609,8 @@ pub extern "C" fn retro_reset() {
                 emulator.machine = next;
                 emulator.held.clear();
                 emulator.frame.clear();
+                emulator.keypad.clear();
+                emulator.presented_size = (0, 0);
             }
             Err(e) => {
                 fail(&format!("ZmaeeEmu reset failed: {e}"));
@@ -753,6 +843,28 @@ mod tests {
         ] {
             assert!(ids.contains(&id), "missing descriptor {id}");
         }
+        assert!(descriptors.iter().any(|descriptor| {
+            descriptor.device == RETRO_DEVICE_POINTER && !descriptor.description.is_null()
+        }));
+    }
+
+    #[test]
+    fn keypad_dock_adds_height_and_hits_its_buttons() {
+        let (width, height) = (240, 320);
+        let presented = presented_height(true, width, height);
+        assert_eq!(presented, Layout::canvas_height(width, height));
+        assert_eq!(presented_height(false, width, height), height);
+
+        let layout = Layout::new(width, height);
+        let ok_rect = layout.button_rect(1, 1).unwrap();
+        let x = ok_rect.x + ok_rect.width / 2;
+        let y = ok_rect.y + ok_rect.height / 2;
+        assert_eq!(
+            layout.button_at(x, y).map(|button| button.key),
+            Some(zmaeeemu_core::virtual_keypad::KEY_CENTER)
+        );
+        assert!(y >= height as i32);
+        assert_eq!(layout.button_at(0, 400), None);
     }
 
     #[test]
