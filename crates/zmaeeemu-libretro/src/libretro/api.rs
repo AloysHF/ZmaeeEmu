@@ -369,8 +369,8 @@ fn input_descriptors() -> [retro_input_descriptor; 13] {
             port: 0,
             device: RETRO_DEVICE_POINTER,
             index: 0,
-            id: 0,
-            description: c"Touch screen / Virtual keypad".as_ptr(),
+            id: RETRO_DEVICE_ID_POINTER_PRESSED,
+            description: c"Touch / Virtual Keypad".as_ptr(),
         },
         retro_input_descriptor {
             port: 0,
@@ -984,9 +984,18 @@ mod tests {
         ];
         expected.sort_unstable();
         assert_eq!(ids, expected);
-        assert!(descriptors.iter().any(|descriptor| {
-            descriptor.device == RETRO_DEVICE_POINTER && !descriptor.description.is_null()
-        }));
+        let pointer = descriptors
+            .iter()
+            .find(|descriptor| descriptor.device == RETRO_DEVICE_POINTER)
+            .expect("pointer descriptor");
+        assert_eq!(pointer.id, RETRO_DEVICE_ID_POINTER_PRESSED);
+        assert_eq!(
+            // SAFETY: the pointer descriptor points at a literal.
+            unsafe { CStr::from_ptr(pointer.description) }
+                .to_str()
+                .unwrap(),
+            "Touch / Virtual Keypad"
+        );
     }
 
     #[test]
