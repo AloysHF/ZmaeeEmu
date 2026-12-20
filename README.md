@@ -212,19 +212,24 @@ See [Architecture](docs/architecture.md) for implementation details.
 ## Controls
 
 Apps expect a feature-phone keypad and a touchscreen. The standalone frontend
-maps keyboard keys and the mouse; the libretro core maps RetroPad, keyboard and
-pointer devices.
+maps keyboard keys, a physical gamepad and the mouse; the libretro core maps
+the same RetroPad layout, keyboard and pointer devices.
 
-| Phone control | Standalone keyboard | Libretro |
+| Phone control | Standalone keyboard | Gamepad / RetroPad |
 | --- | --- | --- |
-| Direction pad | Arrow keys | D-pad; keyboard arrows are not polled |
-| OK / centre key | `Space`, `Enter`, `NumPad Enter` | `A`; `Enter`/`NumPad Enter` via keyboard |
-| Left soft key | `Z` | `Y` or `L` |
-| Right soft key / back | `X`, `Backspace`, `Escape` | `B`, `R`, `Select`; `Backspace`/`Escape` via keyboard |
-| Call key | `Tab` | `Start` |
-| Digits `0`–`9` | `0`–`9` | `0`–`9` via keyboard |
-| `*` / `#` | `S` / `D` | `*` / `#` via keyboard |
+| Direction pad | Arrow keys | D-pad, left/right sticks |
+| OK / centre key | `Space`, `Enter`, `NumPad Enter` | `A` / `B` / `Start` |
+| Left soft key | `Z` | `X` / `L` |
+| Right soft key / back | `X`, `Backspace`, `Escape` | `Y` / `R` |
+| Call key | `Tab` | `L3` |
+| Digits `0`–`9` | `0`–`9` | Hold `Select` + D-pad/sticks (1–4), A/B/X/Y (5–8), Start (9), L/R (0) |
+| `*` / `#` | `S` / `D` | `L2` / `R2` |
 | Touchscreen | Hold left mouse button and drag | Pointer device (port 0), normalized coordinates |
+
+`Select` is a pure modifier: while held the normal pad keys are suppressed and
+the chords type the numeric keypad. In RetroArch, the keyboard also supplies
+digits, `*`, `#`, `Enter`/`NumPad Enter` and `Backspace`/`Escape` as before;
+keyboard arrows are not polled.
 
 There is no virtual phone keypad and no key-remapping option. In RetroArch,
 enable **Game Focus** so keyboard digits and symbols reach the core.

@@ -114,47 +114,105 @@ fn load_machine(path: &Path) -> anyhow::Result<ZmaeeMachine> {
     Ok(machine)
 }
 
+const ANALOG_DEADZONE: i16 = 0x4000;
+
 /// Translates the frontend's input state into guest key events.
 ///
-/// The phone has no analogue of most RetroPad buttons, so the mapping keeps
-/// the physical meaning: the D-pad is the D-pad, B/Y are the two soft keys,
-/// A confirms, START calls, SELECT is BACK, and the keyboard drives the numeric
-/// pad (0-9, `*`, `#`) which is what the applet's own key handling expects.
-fn desired_keys(pressed: impl Fn(u32, u32) -> bool, keyboard: impl Fn(u32) -> bool) -> Vec<u32> {
-    let pad = |id: u32| pressed(0, id);
+/// The RetroPad layout matches the standalone gamepad mapper and the other
+/// feature-phone frontends: D-pad and sticks move, A/B/Start confirm, X plus L
+/// is the left soft key, Y plus R is the right soft key, L2 fires `*`, R2
+/// fires `#`, L3 calls, and holding Select turns the pad into a numeric
+/// keypad (directions 1-4, A/B/X/Y 5-8, Start 9, L/R 0). The keyboard still
+/// drives digits and symbols through `RETRO_DEVICE_KEYBOARD`.
+fn desired_keys(
+    pad: impl Fn(u32) -> bool,
+    analog: impl Fn(u32, u32) -> i16,
+    keyboard: impl Fn(u32) -> bool,
+) -> Vec<u32> {
+    let stick_up = analog(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y)
+        < -ANALOG_DEADZONE
+        || analog(RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y) < -ANALOG_DEADZONE;
+    let stick_down = analog(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y)
+        > ANALOG_DEADZONE
+        || analog(RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y) > ANALOG_DEADZONE;
+    let stick_left = analog(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X)
+        < -ANALOG_DEADZONE
+        || analog(RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X) < -ANALOG_DEADZONE;
+    let stick_right = analog(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X)
+        > ANALOG_DEADZONE
+        || analog(RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X) > ANALOG_DEADZONE;
+
+    let up = pad(RETRO_DEVICE_ID_JOYPAD_UP) || stick_up;
+    let down = pad(RETRO_DEVICE_ID_JOYPAD_DOWN) || stick_down;
+    let left = pad(RETRO_DEVICE_ID_JOYPAD_LEFT) || stick_left;
+    let right = pad(RETRO_DEVICE_ID_JOYPAD_RIGHT) || stick_right;
+
     let mut keys = Vec::new();
-    if pad(RETRO_DEVICE_ID_JOYPAD_UP) {
-        keys.push(key::UP);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_DOWN) {
-        keys.push(key::DOWN);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_LEFT) {
-        keys.push(key::LEFT);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_RIGHT) {
-        keys.push(key::RIGHT);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_A) {
-        keys.push(key::CENTER);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_B) {
-        keys.push(key::SOFT_RIGHT);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_Y) {
-        keys.push(key::SOFT_LEFT);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_L) {
-        keys.push(key::SOFT_LEFT);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_R) {
-        keys.push(key::SOFT_RIGHT);
-    }
-    if pad(RETRO_DEVICE_ID_JOYPAD_START) {
-        keys.push(key::CALL);
-    }
     if pad(RETRO_DEVICE_ID_JOYPAD_SELECT) {
-        keys.push(key::SOFT_RIGHT);
+        if up {
+            keys.push(key::K0 + 1);
+        }
+        if down {
+            keys.push(key::K0 + 2);
+        }
+        if left {
+            keys.push(key::K0 + 3);
+        }
+        if right {
+            keys.push(key::K0 + 4);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_A) {
+            keys.push(key::K0 + 5);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_B) {
+            keys.push(key::K0 + 6);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_X) {
+            keys.push(key::K0 + 7);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_Y) {
+            keys.push(key::K0 + 8);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_START) {
+            keys.push(key::K0 + 9);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_L) || pad(RETRO_DEVICE_ID_JOYPAD_R) {
+            keys.push(key::K0);
+        }
+    } else {
+        if up {
+            keys.push(key::UP);
+        }
+        if down {
+            keys.push(key::DOWN);
+        }
+        if left {
+            keys.push(key::LEFT);
+        }
+        if right {
+            keys.push(key::RIGHT);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_A)
+            || pad(RETRO_DEVICE_ID_JOYPAD_B)
+            || pad(RETRO_DEVICE_ID_JOYPAD_START)
+        {
+            keys.push(key::CENTER);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_X) || pad(RETRO_DEVICE_ID_JOYPAD_L) {
+            keys.push(key::SOFT_LEFT);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_Y) || pad(RETRO_DEVICE_ID_JOYPAD_R) {
+            keys.push(key::SOFT_RIGHT);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_L2) {
+            keys.push(key::STAR);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_R2) {
+            keys.push(key::POUND);
+        }
+        if pad(RETRO_DEVICE_ID_JOYPAD_L3) {
+            keys.push(key::CALL);
+        }
     }
     for digit in 0..=9u32 {
         if keyboard(RETROK_0 + digit) {
@@ -173,6 +231,8 @@ fn desired_keys(pressed: impl Fn(u32, u32) -> bool, keyboard: impl Fn(u32) -> bo
     if keyboard(RETROK_BACKSPACE) || keyboard(RETROK_ESCAPE) {
         keys.push(key::SOFT_RIGHT);
     }
+    keys.sort_unstable();
+    keys.dedup();
     keys
 }
 
@@ -183,10 +243,10 @@ fn pointer_axis(value: i16, extent: u32) -> u32 {
 
 fn update_input(emulator: &mut Emulator) {
     callbacks::input_poll();
-    let pressed =
-        |port: u32, id: u32| callbacks::input_state(port, RETRO_DEVICE_JOYPAD, 0, id) != 0;
+    let pad = |id: u32| callbacks::input_state(0, RETRO_DEVICE_JOYPAD, 0, id) != 0;
+    let analog = |index: u32, id: u32| callbacks::input_state(0, RETRO_DEVICE_ANALOG, index, id);
     let keyboard = |id: u32| callbacks::input_state(0, RETRO_DEVICE_KEYBOARD, 0, id) != 0;
-    let wanted = desired_keys(pressed, keyboard);
+    let wanted = desired_keys(pad, analog, keyboard);
 
     for &held in emulator.held.clone().iter() {
         if !wanted.contains(&held) {
@@ -210,7 +270,7 @@ fn update_input(emulator: &mut Emulator) {
     emulator.machine.update_pointer(point);
 }
 
-fn input_descriptors() -> [retro_input_descriptor; 12] {
+fn input_descriptors() -> [retro_input_descriptor; 16] {
     let d = |id: u32, description: &'static CStr| retro_input_descriptor {
         port: 0,
         device: RETRO_DEVICE_JOYPAD,
@@ -219,18 +279,28 @@ fn input_descriptors() -> [retro_input_descriptor; 12] {
         description: description.as_ptr(),
     };
     [
-        d(RETRO_DEVICE_ID_JOYPAD_UP, c"Up"),
-        d(RETRO_DEVICE_ID_JOYPAD_DOWN, c"Down"),
-        d(RETRO_DEVICE_ID_JOYPAD_LEFT, c"Left"),
-        d(RETRO_DEVICE_ID_JOYPAD_RIGHT, c"Right"),
-        d(RETRO_DEVICE_ID_JOYPAD_A, c"Centre key (OK)"),
-        d(RETRO_DEVICE_ID_JOYPAD_B, c"Right soft key (Back)"),
-        d(RETRO_DEVICE_ID_JOYPAD_Y, c"Left soft key (Menu)"),
-        d(RETRO_DEVICE_ID_JOYPAD_L, c"Left soft key (Menu)"),
-        d(RETRO_DEVICE_ID_JOYPAD_R, c"Right soft key (Back)"),
-        d(RETRO_DEVICE_ID_JOYPAD_START, c"Call key"),
-        d(RETRO_DEVICE_ID_JOYPAD_SELECT, c"Right soft key (Back)"),
-        d(RETRO_DEVICE_ID_JOYPAD_L2, c"Digits via keyboard"),
+        d(RETRO_DEVICE_ID_JOYPAD_UP, c"D-Pad Up"),
+        d(RETRO_DEVICE_ID_JOYPAD_DOWN, c"D-Pad Down"),
+        d(RETRO_DEVICE_ID_JOYPAD_LEFT, c"D-Pad Left"),
+        d(RETRO_DEVICE_ID_JOYPAD_RIGHT, c"D-Pad Right"),
+        d(RETRO_DEVICE_ID_JOYPAD_A, c"OK / Confirm"),
+        d(RETRO_DEVICE_ID_JOYPAD_B, c"OK / Confirm"),
+        d(RETRO_DEVICE_ID_JOYPAD_START, c"OK / Confirm"),
+        d(RETRO_DEVICE_ID_JOYPAD_X, c"Left soft key"),
+        d(RETRO_DEVICE_ID_JOYPAD_L, c"Left soft key"),
+        d(RETRO_DEVICE_ID_JOYPAD_Y, c"Right soft key"),
+        d(RETRO_DEVICE_ID_JOYPAD_R, c"Right soft key"),
+        d(RETRO_DEVICE_ID_JOYPAD_L2, c"Star (*) key"),
+        d(RETRO_DEVICE_ID_JOYPAD_R2, c"Hash (#) key"),
+        d(RETRO_DEVICE_ID_JOYPAD_L3, c"Call key"),
+        d(RETRO_DEVICE_ID_JOYPAD_SELECT, c"Number layer (hold)"),
+        retro_input_descriptor {
+            port: 0,
+            device: RETRO_DEVICE_NONE,
+            index: 0,
+            id: 0,
+            description: ptr::null(),
+        },
     ]
 }
 
@@ -500,12 +570,14 @@ pub extern "C" fn retro_get_memory_size(_id: u32) -> usize {
 mod tests {
     use super::*;
 
+    fn pad_only(pad: impl Fn(u32) -> bool) -> Vec<u32> {
+        desired_keys(pad, |_, _| 0, |_| false)
+    }
+
     #[test]
-    fn dpad_and_softkeys_map_to_mtk_codes() {
-        let keys = desired_keys(
-            |_, id| matches!(id, RETRO_DEVICE_ID_JOYPAD_UP | RETRO_DEVICE_ID_JOYPAD_A),
-            |_| false,
-        );
+    fn dpad_and_confirm_map_to_mtk_codes() {
+        let keys =
+            pad_only(|id| matches!(id, RETRO_DEVICE_ID_JOYPAD_UP | RETRO_DEVICE_ID_JOYPAD_A));
         assert!(keys.contains(&key::UP));
         assert!(keys.contains(&key::CENTER));
         assert!(!keys.contains(&key::DOWN));
@@ -513,14 +585,174 @@ mod tests {
 
     #[test]
     fn keyboard_digits_map_to_phone_digits() {
-        let keys = desired_keys(|_, _| false, |id| id == RETROK_0 || id == RETROK_9);
+        let keys = desired_keys(|_| false, |_, _| 0, |id| id == RETROK_0 || id == RETROK_9);
         assert!(keys.contains(&key::K0));
         assert!(keys.contains(&key::K9));
     }
 
     #[test]
     fn empty_input_yields_no_keys() {
-        assert!(desired_keys(|_, _| false, |_| false).is_empty());
+        assert!(pad_only(|_| false).is_empty());
+    }
+
+    #[test]
+    fn joypad_uses_unified_retropad_layout() {
+        for (id, guest) in [
+            (RETRO_DEVICE_ID_JOYPAD_UP, key::UP),
+            (RETRO_DEVICE_ID_JOYPAD_DOWN, key::DOWN),
+            (RETRO_DEVICE_ID_JOYPAD_LEFT, key::LEFT),
+            (RETRO_DEVICE_ID_JOYPAD_RIGHT, key::RIGHT),
+            (RETRO_DEVICE_ID_JOYPAD_A, key::CENTER),
+            (RETRO_DEVICE_ID_JOYPAD_B, key::CENTER),
+            (RETRO_DEVICE_ID_JOYPAD_START, key::CENTER),
+            (RETRO_DEVICE_ID_JOYPAD_X, key::SOFT_LEFT),
+            (RETRO_DEVICE_ID_JOYPAD_L, key::SOFT_LEFT),
+            (RETRO_DEVICE_ID_JOYPAD_Y, key::SOFT_RIGHT),
+            (RETRO_DEVICE_ID_JOYPAD_R, key::SOFT_RIGHT),
+            (RETRO_DEVICE_ID_JOYPAD_L2, key::STAR),
+            (RETRO_DEVICE_ID_JOYPAD_R2, key::POUND),
+            (RETRO_DEVICE_ID_JOYPAD_L3, key::CALL),
+        ] {
+            assert_eq!(
+                pad_only(|pressed_id| pressed_id == id),
+                [guest],
+                "button {id} should map to {guest}"
+            );
+        }
+    }
+
+    #[test]
+    fn joypad_analog_sticks_move_and_use_libretro_y_axis() {
+        let keys = desired_keys(
+            |_| false,
+            |index, id| {
+                if index == RETRO_DEVICE_INDEX_ANALOG_LEFT && id == RETRO_DEVICE_ID_ANALOG_Y {
+                    -0x5000
+                } else if index == RETRO_DEVICE_INDEX_ANALOG_RIGHT && id == RETRO_DEVICE_ID_ANALOG_X
+                {
+                    0x5000
+                } else {
+                    0
+                }
+            },
+            |_| false,
+        );
+        assert_eq!(keys, [key::UP, key::RIGHT]);
+    }
+
+    #[test]
+    fn joypad_number_layer_maps_digits_and_suppresses_normal_keys() {
+        let layer = |id: u32| id == RETRO_DEVICE_ID_JOYPAD_SELECT;
+        for (id, digit) in [
+            (RETRO_DEVICE_ID_JOYPAD_UP, 1),
+            (RETRO_DEVICE_ID_JOYPAD_DOWN, 2),
+            (RETRO_DEVICE_ID_JOYPAD_LEFT, 3),
+            (RETRO_DEVICE_ID_JOYPAD_RIGHT, 4),
+            (RETRO_DEVICE_ID_JOYPAD_A, 5),
+            (RETRO_DEVICE_ID_JOYPAD_B, 6),
+            (RETRO_DEVICE_ID_JOYPAD_X, 7),
+            (RETRO_DEVICE_ID_JOYPAD_Y, 8),
+            (RETRO_DEVICE_ID_JOYPAD_START, 9),
+            (RETRO_DEVICE_ID_JOYPAD_L, 0),
+            (RETRO_DEVICE_ID_JOYPAD_R, 0),
+        ] {
+            assert_eq!(
+                pad_only(|pressed_id| layer(pressed_id) || pressed_id == id),
+                [key::K0 + digit],
+                "Select + button {id} should map to digit {digit}"
+            );
+        }
+        assert!(pad_only(layer).is_empty());
+        assert_eq!(
+            pad_only(|id| layer(id) || id == RETRO_DEVICE_ID_JOYPAD_X),
+            [key::K0 + 7]
+        );
+        assert!(pad_only(|id| layer(id) || id == RETRO_DEVICE_ID_JOYPAD_L3).is_empty());
+    }
+
+    #[test]
+    fn joypad_covers_every_guest_key() {
+        let buttons = [
+            RETRO_DEVICE_ID_JOYPAD_UP,
+            RETRO_DEVICE_ID_JOYPAD_DOWN,
+            RETRO_DEVICE_ID_JOYPAD_LEFT,
+            RETRO_DEVICE_ID_JOYPAD_RIGHT,
+            RETRO_DEVICE_ID_JOYPAD_A,
+            RETRO_DEVICE_ID_JOYPAD_B,
+            RETRO_DEVICE_ID_JOYPAD_X,
+            RETRO_DEVICE_ID_JOYPAD_Y,
+            RETRO_DEVICE_ID_JOYPAD_START,
+            RETRO_DEVICE_ID_JOYPAD_SELECT,
+            RETRO_DEVICE_ID_JOYPAD_L,
+            RETRO_DEVICE_ID_JOYPAD_R,
+            RETRO_DEVICE_ID_JOYPAD_L2,
+            RETRO_DEVICE_ID_JOYPAD_R2,
+            RETRO_DEVICE_ID_JOYPAD_L3,
+        ];
+        let mut reached = Vec::new();
+        for button in buttons {
+            for keys in [
+                pad_only(|id| id == button),
+                pad_only(|id| id == RETRO_DEVICE_ID_JOYPAD_SELECT || id == button),
+            ] {
+                for key in keys {
+                    if !reached.contains(&key) {
+                        reached.push(key);
+                    }
+                }
+            }
+        }
+        for code in 0..=9u32 {
+            assert!(reached.contains(&(key::K0 + code)), "digit {code}");
+        }
+        for code in [
+            key::SOFT_LEFT,
+            key::SOFT_RIGHT,
+            key::UP,
+            key::DOWN,
+            key::LEFT,
+            key::RIGHT,
+            key::CALL,
+            key::STAR,
+            key::POUND,
+            key::CENTER,
+        ] {
+            assert!(reached.contains(&code), "MTK key {code}");
+        }
+    }
+
+    #[test]
+    fn input_descriptors_are_terminated_and_cover_unified_layout() {
+        let descriptors = input_descriptors();
+        let terminator = descriptors.last().unwrap();
+        assert!(terminator.description.is_null());
+        assert_eq!(terminator.device, RETRO_DEVICE_NONE);
+        let ids: Vec<u32> = descriptors
+            .iter()
+            .filter(|descriptor| {
+                !descriptor.description.is_null() && descriptor.device == RETRO_DEVICE_JOYPAD
+            })
+            .map(|descriptor| descriptor.id)
+            .collect();
+        for id in [
+            RETRO_DEVICE_ID_JOYPAD_UP,
+            RETRO_DEVICE_ID_JOYPAD_DOWN,
+            RETRO_DEVICE_ID_JOYPAD_LEFT,
+            RETRO_DEVICE_ID_JOYPAD_RIGHT,
+            RETRO_DEVICE_ID_JOYPAD_A,
+            RETRO_DEVICE_ID_JOYPAD_B,
+            RETRO_DEVICE_ID_JOYPAD_X,
+            RETRO_DEVICE_ID_JOYPAD_Y,
+            RETRO_DEVICE_ID_JOYPAD_START,
+            RETRO_DEVICE_ID_JOYPAD_SELECT,
+            RETRO_DEVICE_ID_JOYPAD_L,
+            RETRO_DEVICE_ID_JOYPAD_R,
+            RETRO_DEVICE_ID_JOYPAD_L2,
+            RETRO_DEVICE_ID_JOYPAD_R2,
+            RETRO_DEVICE_ID_JOYPAD_L3,
+        ] {
+            assert!(ids.contains(&id), "missing descriptor {id}");
+        }
     }
 
     #[test]

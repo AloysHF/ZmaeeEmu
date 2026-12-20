@@ -10,8 +10,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Scale, Window, WindowOptions};
+use minifb::{Key, MouseButton, MouseMode, Scale, Window, WindowOptions};
 use zmaeeemu_core::{AppPackage, BootOptions, InputEvent, ZmaeeMachine, FRAME_MS};
+
+mod gamepad;
 
 /// MTK key codes the applets receive in key events.
 mod mtk {
@@ -101,22 +103,26 @@ fn key_code(key: Key) -> Option<u32> {
     })
 }
 
-/// Feeds this frame's key state into the guest, one event per transition.
-fn pump_keys(window: &Window, machine: &mut ZmaeeMachine, held: &mut Vec<u32>) {
-    let codes = |keys: &[Key]| -> Vec<u32> { keys.iter().filter_map(|&k| key_code(k)).collect() };
-
-    for code in codes(&window.get_keys_released()) {
-        if held.contains(&code) {
-            machine.queue_input(InputEvent::KeyUp(code));
-            held.retain(|&c| c != code);
+/// Feeds this frame's merged keyboard and gamepad state into the guest, one
+/// event per transition.
+fn pump_keys(window: &Window, pad_keys: &[u32], machine: &mut ZmaeeMachine, held: &mut Vec<u32>) {
+    let mut wanted: Vec<u32> = window.get_keys().into_iter().filter_map(key_code).collect();
+    for &code in pad_keys {
+        if !wanted.contains(&code) {
+            wanted.push(code);
         }
     }
-    for code in codes(&window.get_keys_pressed(KeyRepeat::No)) {
+    for &code in held.iter() {
+        if !wanted.contains(&code) {
+            machine.queue_input(InputEvent::KeyUp(code));
+        }
+    }
+    for &code in &wanted {
         if !held.contains(&code) {
             machine.queue_input(InputEvent::KeyDown(code));
-            held.push(code);
         }
     }
+    *held = wanted;
 }
 
 fn write_png(machine: &ZmaeeMachine, path: &Path) -> Result<()> {
@@ -194,13 +200,15 @@ fn main() -> Result<()> {
     let mut frames = 0u32;
     let limit = args.frames.unwrap_or(u32::MAX);
     let mut last = Instant::now();
+    let mut gamepad = gamepad::GamepadMapper::new();
 
     while frames < limit {
         if let Some(window) = window.as_mut() {
             if !window.is_open() {
                 break;
             }
-            pump_keys(window, &mut machine, &mut held);
+            let pad_keys = gamepad.pressed_keys();
+            pump_keys(window, &pad_keys, &mut machine, &mut held);
             let point = if window.get_mouse_down(MouseButton::Left) && window.is_active() {
                 let (w, h) = window.get_size();
                 window

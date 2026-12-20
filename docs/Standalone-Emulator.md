@@ -93,6 +93,28 @@ final non-black pixel count to stderr.
 Key transitions are sent as down/up MTK key events. `Escape` acts as the
 right soft key, so use the window close button (or `--frames`) to exit.
 
+### Gamepad
+
+A connected physical gamepad uses the same RetroPad layout as the libretro
+core. Keyboard, gamepad and mouse input combine as a logical OR per guest key:
+
+| RetroPad | Guest key |
+|---|---|
+| D-pad, left/right sticks | Direction pad |
+| A / B / Start | OK / centre key |
+| X / L | Left soft key |
+| Y / R | Right soft key |
+| L2 | `*` |
+| R2 | `#` |
+| L3 (left stick click) | Call key |
+| Hold Select + D-pad/sticks | Digits 1–4 (up, down, left, right) |
+| Hold Select + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
+| Hold Select + Start | Digit 9 |
+| Hold Select + L / R | Digit 0 |
+
+`Select` is a pure modifier: while held the normal pad keys are suppressed and
+the chords type the numeric keypad.
+
 ### Touchscreen
 
 Holding the left mouse button over the window sends a touch contact at the
@@ -100,8 +122,8 @@ corresponding guest pixel; moving while held sends drag moves and releasing
 lifts the contact. Coordinates are scaled from the window size to the guest
 screen and clamped to its bounds. Idle mouse positions produce no events.
 
-There is no virtual keypad, gamepad mapping, key remapping or display filter
-in the standalone frontend.
+There is no virtual keypad, key remapping or display filter in the standalone
+frontend.
 
 ## Save data
 

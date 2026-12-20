@@ -94,13 +94,21 @@ Not implemented in the core:
 
 | RetroPad input | Guest key |
 |---|---|
-| D-pad Up / Down / Left / Right | Up / Down / Left / Right |
-| A | OK / centre key (MTK 25) |
-| B | Right soft key (MTK 11) |
-| Y, L | Left soft key (MTK 10) |
-| R | Right soft key (MTK 11) |
-| Start | Call key (MTK 17) |
-| Select | Right soft key (MTK 11) |
+| D-pad, left/right sticks | Up / Down / Left / Right |
+| A / B / Start | OK / centre key (MTK 25) |
+| X / L | Left soft key (MTK 10) |
+| Y / R | Right soft key (MTK 11) |
+| L2 | `*` (MTK 20) |
+| R2 | `#` (MTK 21) |
+| L3 | Call key (MTK 17) |
+| Hold Select + D-pad/sticks | Digits 1–4 (up, down, left, right) |
+| Hold Select + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
+| Hold Select + Start | Digit 9 |
+| Hold Select + L / R | Digit 0 |
+
+`Select` is a pure modifier: while held the normal pad keys are suppressed and
+the chords type the numeric keypad. The input descriptors registered with the
+frontend expose the same layout.
 
 ### Keyboard
 
