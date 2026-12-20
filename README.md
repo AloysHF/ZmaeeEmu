@@ -220,27 +220,36 @@ the same RetroPad layout, keyboard and pointer devices.
 | Phone control | Standalone keyboard | Gamepad / RetroPad |
 | --- | --- | --- |
 | Direction pad | Arrow keys | D-pad, left/right sticks |
-| OK / centre key | `Space`, `Enter`, `NumPad Enter` | `A` / `B` / `Start` |
-| Left soft key | `Z` | `X` / `L` |
-| Right soft key / back | `X`, `Backspace`, `Escape` | `Y` / `R` |
-| Call key | `Tab` | `L3` |
-| Digits `0`–`9` | `0`–`9` | Hold `Select` + D-pad/sticks (1–4), A/B/X/Y (5–8), Start (9), L/R (0) |
-| `*` / `#` | `S` / `D` | `L2` / `R2` |
+| OK / centre key | `Enter` | `Start` |
+| Left soft key | `X` | `A` |
+| Right soft key | `Z` | `B` |
+| `*` | `S` | `X` |
+| `#` | `A` | `Y` |
+| Call key | `Q` | `L` |
+| Digits `0`–`9` | `0`–`9` | Hold `L3` + D-pad/sticks (1–4), A/B/X/Y (5–8), Start (9), L (0) |
 | Touchscreen | Hold left mouse button and drag | Pointer device (port 0), normalized coordinates |
 
-`Select` is a pure modifier: while held the normal pad keys are suppressed and
-the chords type the numeric keypad. In RetroArch, the keyboard also supplies
-digits, `*`, `#`, `Enter`/`NumPad Enter` and `Backspace`/`Escape` as before;
-keyboard arrows are not polled.
+`L3` (left stick click) is a pure modifier: while held the normal pad keys are
+suppressed and the chords type the numeric keypad; `L3` alone sends nothing.
+`R`, `Select`, `L2`, `R2` and `R3` are unused. `W` and `RightShift` are unused
+on the keyboard. Every guest key has exactly one keyboard key and one RetroPad
+button or chord, with no aliases.
+
+The libretro core polls the same keyboard layout as the standalone window
+through `RETRO_DEVICE_KEYBOARD` and uses the same RetroPad layout. RetroArch's
+default keyboard-to-RetroPad bindings (`X`→A, `Z`→B, `S`→X, `A`→Y, `Q`→L,
+`Enter`→Start, arrows→D-pad) produce the same guest keys as the direct
+keyboard table, so both routes agree and one physical key never presses two
+guest keys. Enable **Game Focus** in RetroArch so keyboard input reaches the
+core without triggering frontend hotkeys.
 
 The standalone window draws a clickable 20-key phone keypad dock below the
 game with `--virtual-keypad`; the libretro core exposes the same dock through
 the `Virtual Keypad` core option and lets the pointer click its buttons. The
 standalone window also accepts repeatable `--remap GUEST_KEY:KEY` entries (for
-example `--remap enter:space`) to rebind guest keys; guest key names are
+example `--remap enter:f1`) to rebind guest keys; guest key names are
 `0`–`9`, `q`, `e`, `enter`, `left`, `right`, `up`, `down`, `call`, `n` (`*`)
-and `m` (`#`). In RetroArch, enable **Game Focus** so keyboard digits and
-symbols reach the core.
+and `m` (`#`).
 
 ## Game Compatibility
 

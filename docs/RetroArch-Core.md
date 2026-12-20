@@ -99,36 +99,48 @@ Not implemented in the core:
 | RetroPad input | Guest key |
 |---|---|
 | D-pad, left/right sticks | Up / Down / Left / Right |
-| A / B / Start | OK / centre key (MTK 25) |
-| X / L | Left soft key (MTK 10) |
-| Y / R | Right soft key (MTK 11) |
-| L2 | `*` (MTK 20) |
-| R2 | `#` (MTK 21) |
-| L3 | Call key (MTK 17) |
-| Hold Select + D-pad/sticks | Digits 1–4 (up, down, left, right) |
-| Hold Select + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
-| Hold Select + Start | Digit 9 |
-| Hold Select + L / R | Digit 0 |
+| Start | OK / centre key (MTK 25) |
+| A | Left soft key (MTK 10) |
+| B | Right soft key (MTK 11) |
+| X | `*` (MTK 20) |
+| Y | `#` (MTK 21) |
+| L | Call key (MTK 17) |
+| Hold L3 + D-pad/sticks | Digits 1–4 (up, down, left, right) |
+| Hold L3 + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
+| Hold L3 + Start | Digit 9 |
+| Hold L3 + L | Digit 0 |
 
-`Select` is a pure modifier: while held the normal pad keys are suppressed and
-the chords type the numeric keypad. The input descriptors registered with the
-frontend expose the same layout.
+`L3` is a pure modifier: while held the normal pad keys are suppressed and the
+chords type the numeric keypad; `L3` alone sends nothing. `R`, `Select`, `L2`
+and `R2` are unused, and every guest key has exactly one pad button or chord
+with no aliases. The input descriptors registered with the frontend expose
+the same layout.
 
 ### Keyboard
 
-Keyboard input is polled through `RETRO_DEVICE_KEYBOARD`:
+Keyboard input is polled through `RETRO_DEVICE_KEYBOARD` and mirrors the
+standalone keyboard layout:
 
 | Keyboard | Guest key |
 |---|---|
 | `0`–`9` | Digits 0–9 |
-| `*` | `*` (MTK 20) |
-| `#` | `#` (MTK 21) |
-| `Enter`, `NumPad Enter` | OK / centre key (MTK 25) |
-| `Backspace`, `Escape` | Right soft key (MTK 11) |
+| Arrow keys | Direction keys |
+| `Enter` | OK / centre key (MTK 25) |
+| `X` | Left soft key (MTK 10) |
+| `Z` | Right soft key (MTK 11) |
+| `S` | `*` (MTK 20) |
+| `A` | `#` (MTK 21) |
+| `Q` | Call key (MTK 17) |
 
-Enable **Game Focus** (default Scroll Lock) in RetroArch so keyboard keys reach
-the core instead of triggering RetroArch hotkeys. RetroPad and keyboard states
-combine as a logical OR per guest key.
+`W` and `RightShift` are unused, and every guest key has exactly one physical
+key with no aliases. RetroPad and keyboard states combine as a logical OR per
+guest key.
+
+RetroArch's default keyboard-to-RetroPad bindings (`X`→A, `Z`→B, `S`→X,
+`A`→Y, `Q`→L, `Enter`→Start, arrows→D-pad) produce the same guest keys as the
+direct keyboard table, so both routes agree and one physical key never presses
+two guest keys. Enable **Game Focus** (default Scroll Lock) in RetroArch so
+keyboard input reaches the core without triggering frontend hotkeys.
 
 ### Pointer and touch
 

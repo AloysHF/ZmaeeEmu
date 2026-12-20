@@ -269,8 +269,8 @@ callbacks use the callback convention and budgets above.
   physical gamepad (RetroPad layout) mapping, left mouse button as touch,
   optional headless frame limit and PNG screenshot. No audio.
 - **Libretro** (`zmaeeemu-libretro`) — RGB565 output, dynamic geometry and
-  20 fps timing, unified RetroPad layout (analog sticks, L2/R2/L3 and the
-  Select number layer) + keyboard + pointer-port 0 input, reset (flush
+  20 fps timing, unified RetroPad layout (analog sticks, L and the L3 number
+  layer) + keyboard + pointer-port 0 input, reset (flush
   saves and reboot), frontend save directory resolved as
   `zmaeeemu/<applet-id>/`, and one core option (`zmaeeemu_debug_logging`).
   The content path is required because resources are file-backed. Save states,

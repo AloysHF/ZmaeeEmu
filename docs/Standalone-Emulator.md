@@ -84,16 +84,17 @@ final non-black pixel count to stderr.
 | Phone input | Keyboard |
 |---|---|
 | Direction pad | Arrow keys |
-| OK / centre key | `Space`, `Enter`, `NumPad Enter` |
-| Left soft key | `Z` |
-| Right soft key / back | `X`, `Backspace`, `Escape` |
-| Call key | `Tab` |
+| OK / centre key | `Enter` |
+| Left soft key | `X` |
+| Right soft key | `Z` |
+| Call key | `Q` |
 | Digits `0`–`9` | `0`–`9` |
 | `*` | `S` |
-| `#` | `D` |
+| `#` | `A` |
 
-Key transitions are sent as down/up MTK key events. `Escape` acts as the
-right soft key, so use the window close button (or `--frames`) to exit.
+Key transitions are sent as down/up MTK key events. `W` and `RightShift` are
+unused, and every guest key has exactly one physical key with no aliases. Use
+the window close button (or `--frames`) to exit.
 
 The `--remap` option rebinds a guest key to any host key using
 `GUEST_KEY:KEY` syntax. Guest key names are `0`–`9`, `q` (left soft key),
@@ -102,8 +103,8 @@ The `--remap` option rebinds a guest key to any host key using
 `f1`, or `backspace`. Escape cannot be used as a remap target:
 
 ```bash
-# Confirm with Space instead of Space/Enter
-zmaeeemu path/to/00000409.app --remap enter:space
+# Confirm with F1 instead of Enter
+zmaeeemu path/to/00000409.app --remap enter:f1
 
 # Put the dpad on WASD and bind Call to C
 zmaeeemu path/to/00000409.app --remap up:w --remap down:s --remap left:a --remap right:d \
@@ -118,19 +119,21 @@ core. Keyboard, gamepad and mouse input combine as a logical OR per guest key:
 | RetroPad | Guest key |
 |---|---|
 | D-pad, left/right sticks | Direction pad |
-| A / B / Start | OK / centre key |
-| X / L | Left soft key |
-| Y / R | Right soft key |
-| L2 | `*` |
-| R2 | `#` |
-| L3 (left stick click) | Call key |
-| Hold Select + D-pad/sticks | Digits 1–4 (up, down, left, right) |
-| Hold Select + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
-| Hold Select + Start | Digit 9 |
-| Hold Select + L / R | Digit 0 |
+| Start | OK / centre key |
+| A | Left soft key |
+| B | Right soft key |
+| X | `*` |
+| Y | `#` |
+| L | Call key |
+| Hold L3 (left stick click) + D-pad/sticks | Digits 1–4 (up, down, left, right) |
+| Hold L3 + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
+| Hold L3 + Start | Digit 9 |
+| Hold L3 + L | Digit 0 |
 
-`Select` is a pure modifier: while held the normal pad keys are suppressed and
-the chords type the numeric keypad.
+`L3` is a pure modifier: while held the normal pad keys are suppressed and the
+chords type the numeric keypad; `L3` alone sends nothing. `R`, `Select`, `L2`,
+`R2` and `R3` are unused, so every guest key has exactly one pad button or
+chord.
 
 ### Touchscreen
 

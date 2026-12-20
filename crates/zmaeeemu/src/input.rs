@@ -1,8 +1,10 @@
 //! Standalone keyboard-to-guest-key mapping.
 //!
-//! The layout and `--remap GUEST_KEY:KEY` syntax match CoolbarEmu: arrows
-//! move, Space/Enter confirm, Z/X are the soft keys, and the digits and
-//! symbol keys cover the phone keypad.
+//! The default table matches the libretro `RETRO_DEVICE_KEYBOARD` layout and
+//! RetroArch's default keyboard-to-RetroPad bindings: arrows move, Enter
+//! confirms, X/Z are the soft keys, S is `*`, A is `#`, Q calls, and the
+//! digits cover the phone keypad. Every guest key has exactly one physical
+//! key and there are no aliases.
 
 use std::str::FromStr;
 
@@ -21,16 +23,16 @@ const DEFAULT_KEY_MAP: &[(u32, &[Key])] = &[
     (7, &[Key::Key7]),
     (8, &[Key::Key8]),
     (9, &[Key::Key9]),
-    (mtk::SOFT_LEFT, &[Key::Z]),
-    (mtk::SOFT_RIGHT, &[Key::X, Key::Backspace, Key::Escape]),
-    (mtk::CENTER, &[Key::Space, Key::Enter, Key::NumPadEnter]),
+    (mtk::SOFT_LEFT, &[Key::X]),
+    (mtk::SOFT_RIGHT, &[Key::Z]),
+    (mtk::CENTER, &[Key::Enter]),
     (mtk::LEFT, &[Key::Left]),
     (mtk::RIGHT, &[Key::Right]),
     (mtk::UP, &[Key::Up]),
     (mtk::DOWN, &[Key::Down]),
     (mtk::STAR, &[Key::S]),
-    (mtk::POUND, &[Key::D]),
-    (mtk::CALL, &[Key::Tab]),
+    (mtk::POUND, &[Key::A]),
+    (mtk::CALL, &[Key::Q]),
 ];
 
 /// One `--remap GUEST_KEY:KEY` entry.
@@ -309,13 +311,54 @@ fn parse_key(name: &str) -> Result<Key, String> {
 mod tests {
     use super::*;
 
+    const ALL_GUEST_KEYS: [u32; 20] = [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        mtk::SOFT_LEFT,
+        mtk::SOFT_RIGHT,
+        mtk::UP,
+        mtk::DOWN,
+        mtk::LEFT,
+        mtk::RIGHT,
+        mtk::CALL,
+        mtk::STAR,
+        mtk::POUND,
+        mtk::CENTER,
+    ];
+
     fn remap(value: &str) -> RemapSpec {
         value.parse().unwrap()
     }
 
+    fn default_key_for(guest_key: u32) -> Key {
+        let keys = DEFAULT_KEY_MAP
+            .iter()
+            .find(|(guest, _)| *guest == guest_key)
+            .map(|(_, keys)| *keys)
+            .unwrap();
+        assert_eq!(keys.len(), 1, "guest key {guest_key} has aliases");
+        keys[0]
+    }
+
     #[test]
-    fn default_mapping_covers_all_guest_keys() {
+    fn default_mapping_covers_all_guest_keys_without_aliases() {
         let mapper = KeyboardMapper::new(&[]);
+        let mut guest_keys = DEFAULT_KEY_MAP
+            .iter()
+            .map(|&(guest_key, _)| guest_key)
+            .collect::<Vec<_>>();
+        guest_keys.sort_unstable();
+        let mut expected = ALL_GUEST_KEYS.to_vec();
+        expected.sort_unstable();
+        assert_eq!(guest_keys, expected);
         assert_eq!(
             mapper.pressed_keys(|_| true),
             DEFAULT_KEY_MAP
@@ -323,16 +366,89 @@ mod tests {
                 .map(|&(guest_key, _)| guest_key)
                 .collect::<Vec<_>>()
         );
+
+        let mut host_keys = Vec::new();
+        for &(guest_key, keys) in DEFAULT_KEY_MAP {
+            assert_eq!(keys.len(), 1, "guest key {guest_key} must have one key");
+            let host_key = keys[0];
+            assert!(
+                !host_keys.contains(&host_key),
+                "host key {host_key:?} is mapped more than once"
+            );
+            host_keys.push(host_key);
+            assert_eq!(
+                mapper.pressed_keys(|key| key == host_key),
+                [guest_key],
+                "host key {host_key:?} should map to exactly guest key {guest_key}"
+            );
+        }
     }
 
     #[test]
-    fn remapping_replaces_the_default_keys() {
-        let mapper = KeyboardMapper::new(&[remap("enter:space")]);
-        assert_eq!(mapper.pressed_keys(|key| key == Key::Space), [mtk::CENTER]);
+    fn default_mapping_matches_the_unified_keyboard_layout() {
+        for (guest_key, key) in [
+            (mtk::UP, Key::Up),
+            (mtk::DOWN, Key::Down),
+            (mtk::LEFT, Key::Left),
+            (mtk::RIGHT, Key::Right),
+            (mtk::CENTER, Key::Enter),
+            (mtk::SOFT_LEFT, Key::X),
+            (mtk::SOFT_RIGHT, Key::Z),
+            (mtk::STAR, Key::S),
+            (mtk::POUND, Key::A),
+            (mtk::CALL, Key::Q),
+        ] {
+            assert_eq!(default_key_for(guest_key), key);
+        }
+        for digit in 0..=9u32 {
+            assert_eq!(
+                default_key_for(digit),
+                match digit {
+                    0 => Key::Key0,
+                    1 => Key::Key1,
+                    2 => Key::Key2,
+                    3 => Key::Key3,
+                    4 => Key::Key4,
+                    5 => Key::Key5,
+                    6 => Key::Key6,
+                    7 => Key::Key7,
+                    8 => Key::Key8,
+                    _ => Key::Key9,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn unused_keys_do_not_map() {
+        let mapper = KeyboardMapper::new(&[]);
+        for key in [
+            Key::W,
+            Key::D,
+            Key::RightShift,
+            Key::Space,
+            Key::Tab,
+            Key::Backspace,
+            Key::Escape,
+            Key::NumPad0,
+            Key::NumPad1,
+            Key::NumPad5,
+            Key::NumPad9,
+            Key::NumPadAsterisk,
+            Key::NumPadEnter,
+        ] {
+            assert!(
+                mapper.pressed_keys(|pressed| pressed == key).is_empty(),
+                "{key:?} should be unused"
+            );
+        }
+    }
+
+    #[test]
+    fn remapping_replaces_the_default_key() {
+        let mapper = KeyboardMapper::new(&[remap("enter:f1")]);
+        assert_eq!(mapper.pressed_keys(|key| key == Key::F1), [mtk::CENTER]);
         assert!(mapper.pressed_keys(|key| key == Key::Enter).is_empty());
-        assert!(mapper
-            .pressed_keys(|key| key == Key::NumPadEnter)
-            .is_empty());
     }
 
     #[test]
@@ -343,12 +459,10 @@ mod tests {
     }
 
     #[test]
-    fn remapping_replaces_all_default_host_keys_of_a_guest() {
+    fn remapping_replaces_the_default_host_key_of_a_guest() {
         let mapper = KeyboardMapper::new(&[remap("e:f1")]);
         assert_eq!(mapper.pressed_keys(|key| key == Key::F1), [mtk::SOFT_RIGHT]);
-        for default in [Key::X, Key::Backspace, Key::Escape] {
-            assert!(mapper.pressed_keys(|key| key == default).is_empty());
-        }
+        assert!(mapper.pressed_keys(|key| key == Key::Z).is_empty());
     }
 
     #[test]

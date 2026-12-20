@@ -122,14 +122,20 @@ determines the guest key:
 
 | EmulatorJS / RetroPad input | Guest key |
 |-----------------------------|-----------|
-| D-pad | Direction keys |
-| A | OK / centre key (MTK 25) |
-| B, R, Select | Right soft key (MTK 11) |
-| Y, L | Left soft key (MTK 10) |
-| Start | Call key (MTK 17) |
+| D-pad, left/right sticks | Direction keys |
+| Start | OK / centre key (MTK 25) |
+| A | Left soft key (MTK 10) |
+| B | Right soft key (MTK 11) |
+| X | `*` (MTK 20) |
+| Y | `#` (MTK 21) |
+| L | Call key (MTK 17) |
+| Hold L3 + D-pad/sticks | Digits 1–4 (up, down, left, right) |
+| Hold L3 + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
+| Hold L3 + Start | Digit 9 |
+| Hold L3 + L | Digit 0 |
 
-The core also polls the libretro keyboard device (`0`–`9`, `*`, `#`, Enter,
-Backspace/Escape) and the pointer device on port 0, as described under
+The core also polls the libretro keyboard device (`0`–`9`, arrows, Enter, X,
+Z, S, A, Q) and the pointer device on port 0, as described under
 [RetroArch Core controls](RetroArch-Core.md#controls); whether raw keyboard
 and pointer events reach the core depends on the EmulatorJS runtime and its
 control settings. The core exposes the `Virtual Keypad` core option (disabled
