@@ -122,17 +122,26 @@ determines the guest key:
 
 | EmulatorJS / RetroPad input | Guest key |
 |-----------------------------|-----------|
-| D-pad | Direction keys |
-| A | OK / centre key (MTK 25) |
-| B, R, Select | Right soft key (MTK 11) |
-| Y, L | Left soft key (MTK 10) |
-| Start | Call key (MTK 17) |
+| D-pad, left/right sticks | Direction keys |
+| Start | OK / centre key (MTK 25) |
+| A | Left soft key (MTK 10) |
+| B | Right soft key (MTK 11) |
+| X | `*` (MTK 20) |
+| Y | `#` (MTK 21) |
+| L | Call key (MTK 17) |
+| Hold L3 + D-pad/sticks | Digits 1–4 (up, down, left, right) |
+| Hold L3 + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
+| Hold L3 + Start | Digit 9 |
+| Hold L3 + L | Digit 0 |
 
-The core also polls the libretro keyboard device (`0`–`9`, `*`, `#`, Enter,
-Backspace/Escape) and the pointer device on port 0, as described under
+The core also polls the libretro keyboard device (`0`–`9`, arrows, Enter, X,
+Z, S, A, Q) and the pointer device on port 0, as described under
 [RetroArch Core controls](RetroArch-Core.md#controls); whether raw keyboard
 and pointer events reach the core depends on the EmulatorJS runtime and its
-control settings. There is no virtual phone keypad in the core itself.
+control settings. The core exposes the `Virtual Keypad` core option (disabled
+by default) which appends a clickable 20-key phone keypad dock; whether the
+EmulatorJS UI exposes that option and forwards pointer clicks depends on the
+host build.
 
 ## Saves and states
 
@@ -186,7 +195,9 @@ core files.
 - No audio: the core reports no audio output and `sample_rate` is `0.0`.
 - No save states and no persistent saves in the browser: guest writes stay in
   the page's memory.
-- No virtual phone keypad in the core; digits and symbols are only reachable
-  through the libretro keyboard device if the EmulatorJS runtime forwards it.
+- The `Virtual Keypad` core option is disabled by default; digits and symbols
+  are reachable through RetroPad, the libretro keyboard device if the
+  EmulatorJS runtime forwards it, or the virtual keypad dock when the frontend
+  exposes the core option and forwards pointer clicks.
 - Applets with companion resources require those files to be mounted next to
   the `.app` in the virtual filesystem.

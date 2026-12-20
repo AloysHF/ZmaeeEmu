@@ -10,8 +10,13 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use clap::Parser;
-use minifb::{Key, KeyRepeat, MouseButton, MouseMode, Scale, Window, WindowOptions};
+use minifb::{Key, MouseButton, MouseMode, Scale, Window, WindowOptions};
+use zmaeeemu_core::virtual_keypad::{self, KeypadHold, Layout};
 use zmaeeemu_core::{AppPackage, BootOptions, InputEvent, ZmaeeMachine, FRAME_MS};
+
+mod gamepad;
+mod input;
+use input::{KeyboardMapper, RemapSpec};
 
 /// MTK key codes the applets receive in key events.
 mod mtk {
@@ -53,6 +58,12 @@ struct Args {
     /// Save the last frame as a PNG
     #[arg(long)]
     screenshot: Option<PathBuf>,
+    /// Show an interactive phone keypad below the game screen
+    #[arg(long)]
+    virtual_keypad: bool,
+    /// Remap a guest key in GUEST_KEY:KEY format
+    #[arg(long = "remap", value_name = "GUEST_KEY:KEY")]
+    remappings: Vec<RemapSpec>,
 }
 
 fn parse_screen(spec: &str) -> Result<(u32, u32)> {
@@ -74,49 +85,74 @@ fn scale_from(factor: usize) -> Scale {
     }
 }
 
-/// Maps a physical key to its phone key code.
-fn key_code(key: Key) -> Option<u32> {
-    Some(match key {
-        Key::Key0 => 0,
-        Key::Key1 => 1,
-        Key::Key2 => 2,
-        Key::Key3 => 3,
-        Key::Key4 => 4,
-        Key::Key5 => 5,
-        Key::Key6 => 6,
-        Key::Key7 => 7,
-        Key::Key8 => 8,
-        Key::Key9 => 9,
-        Key::Up => mtk::UP,
-        Key::Down => mtk::DOWN,
-        Key::Left => mtk::LEFT,
-        Key::Right => mtk::RIGHT,
-        Key::Z => mtk::SOFT_LEFT,
-        Key::X | Key::Backspace | Key::Escape => mtk::SOFT_RIGHT,
-        Key::Space | Key::Enter | Key::NumPadEnter => mtk::CENTER,
-        Key::S => mtk::STAR,
-        Key::D => mtk::POUND,
-        Key::Tab => mtk::CALL,
-        _ => return None,
-    })
+/// Expand an RGB565 pixel to the 0RGB u32 layout minifb expects.
+fn rgb565_to_0rgb(pixel: u16) -> u32 {
+    let r = ((pixel >> 11) & 0x1F) as u32;
+    let g = ((pixel >> 5) & 0x3F) as u32;
+    let b = (pixel & 0x1F) as u32;
+    0xFF00_0000 | ((r << 3) | (r >> 2)) << 16 | ((g << 2) | (g >> 4)) << 8 | ((b << 3) | (b >> 2))
 }
 
-/// Feeds this frame's key state into the guest, one event per transition.
-fn pump_keys(window: &Window, machine: &mut ZmaeeMachine, held: &mut Vec<u32>) {
-    let codes = |keys: &[Key]| -> Vec<u32> { keys.iter().filter_map(|&k| key_code(k)).collect() };
+/// Compose the presented canvas: guest pixels on top, keypad dock below when
+/// enabled. Returns the canvas width and height.
+fn compose_frame(
+    canvas: &mut Vec<u16>,
+    machine: &ZmaeeMachine,
+    keypad: bool,
+    held: Option<u32>,
+) -> (usize, usize) {
+    let (width, height) = (machine.screen.0 as usize, machine.screen.1 as usize);
+    let canvas_height = if keypad {
+        Layout::canvas_height(width as u32, height as u32) as usize
+    } else {
+        height
+    };
+    canvas.clear();
+    canvas.resize(width * canvas_height, 0);
+    canvas[..width * height].copy_from_slice(machine.framebuffer());
+    if keypad {
+        virtual_keypad::draw(
+            canvas,
+            width as u32,
+            canvas_height as u32,
+            height as u32,
+            held,
+        );
+    }
+    (width, canvas_height)
+}
 
-    for code in codes(&window.get_keys_released()) {
-        if held.contains(&code) {
-            machine.queue_input(InputEvent::KeyUp(code));
-            held.retain(|&c| c != code);
+/// Feeds this frame's merged keyboard, gamepad and keypad state into the
+/// guest, one event per transition.
+fn pump_keys(
+    keyboard_keys: &[u32],
+    pad_keys: &[u32],
+    keypad_key: Option<u32>,
+    machine: &mut ZmaeeMachine,
+    held: &mut Vec<u32>,
+) {
+    let mut wanted = keyboard_keys.to_vec();
+    for &code in pad_keys {
+        if !wanted.contains(&code) {
+            wanted.push(code);
         }
     }
-    for code in codes(&window.get_keys_pressed(KeyRepeat::No)) {
+    if let Some(code) = keypad_key {
+        if !wanted.contains(&code) {
+            wanted.push(code);
+        }
+    }
+    for &code in held.iter() {
+        if !wanted.contains(&code) {
+            machine.queue_input(InputEvent::KeyUp(code));
+        }
+    }
+    for &code in &wanted {
         if !held.contains(&code) {
             machine.queue_input(InputEvent::KeyDown(code));
-            held.push(code);
         }
     }
+    *held = wanted;
 }
 
 fn write_png(machine: &ZmaeeMachine, path: &Path) -> Result<()> {
@@ -169,13 +205,18 @@ fn main() -> Result<()> {
         "boot ok: handler={:#x} screen={width}x{height}",
         machine.handler()
     );
+    let canvas_height = if args.virtual_keypad {
+        Layout::canvas_height(width, height)
+    } else {
+        height
+    };
 
     let interactive = args.window || args.frames.is_none();
     let mut window = if interactive {
         let mut window = Window::new(
             "ZmaeeEmu",
             width as usize,
-            height as usize,
+            canvas_height as usize,
             WindowOptions {
                 resize: true,
                 scale: scale_from(args.scale),
@@ -190,42 +231,76 @@ fn main() -> Result<()> {
     };
 
     let mut held = Vec::new();
-    let mut buffer = vec![0u32; (width * height) as usize];
+    let mut buffer = vec![0u32; (width * canvas_height) as usize];
+    let mut canvas = Vec::new();
+    let mut keypad_hold = KeypadHold::new();
+    let layout = Layout::new(width, height);
     let mut frames = 0u32;
     let limit = args.frames.unwrap_or(u32::MAX);
     let mut last = Instant::now();
+    let keyboard = KeyboardMapper::new(&args.remappings);
+    let mut gamepad = gamepad::GamepadMapper::new();
 
     while frames < limit {
         if let Some(window) = window.as_mut() {
-            if !window.is_open() {
+            if !window.is_open() || window.is_key_down(Key::Escape) {
                 break;
             }
-            pump_keys(window, &mut machine, &mut held);
-            let point = if window.get_mouse_down(MouseButton::Left) && window.is_active() {
+            let keyboard_keys = keyboard.pressed_keys(|key| window.is_key_down(key));
+            let pad_keys = gamepad.pressed_keys();
+            let mouse = if window.get_mouse_down(MouseButton::Left) && window.is_active() {
                 let (w, h) = window.get_size();
                 window
                     .get_unscaled_mouse_pos(MouseMode::Clamp)
                     .map(|(x, y)| {
                         (
-                            (x * width as f32 / w.max(1) as f32) as u32,
-                            (y * height as f32 / h.max(1) as f32) as u32,
+                            (x * width as f32 / w.max(1) as f32) as i32,
+                            (y * canvas_height as f32 / h.max(1) as f32) as i32,
                         )
                     })
             } else {
                 None
             };
+            let mut point = None;
+            match (args.virtual_keypad, mouse) {
+                (true, Some((x, y))) if y >= height as i32 => {
+                    keypad_hold.set(layout.button_at(x, y).map(|button| button.key));
+                }
+                (true, Some((x, y))) => {
+                    keypad_hold.clear();
+                    point = Some((x.max(0) as u32, y.max(0) as u32));
+                }
+                (true, None) => keypad_hold.clear(),
+                (false, Some((x, y))) => {
+                    point = Some((x.max(0) as u32, y.max(0) as u32));
+                }
+                (false, None) => {}
+            }
             machine.update_pointer(point);
+            pump_keys(
+                &keyboard_keys,
+                &pad_keys,
+                keypad_hold.held(),
+                &mut machine,
+                &mut held,
+            );
         }
 
         machine.run_frame(FRAME_MS);
         frames += 1;
 
         if let Some(window) = window.as_mut() {
-            for (dst, src) in buffer.iter_mut().zip(machine.gfx.argb_pixels()) {
-                *dst = src;
+            let (canvas_w, canvas_h) = compose_frame(
+                &mut canvas,
+                &machine,
+                args.virtual_keypad,
+                keypad_hold.held(),
+            );
+            for (dst, &src) in buffer.iter_mut().zip(&canvas) {
+                *dst = rgb565_to_0rgb(src);
             }
             window
-                .update_with_buffer(&buffer, width as usize, height as usize)
+                .update_with_buffer(&buffer, canvas_w, canvas_h)
                 .context("cannot present a frame")?;
             // Keep the guest clock close to real time without busy-waiting.
             if let Some(rest) = Duration::from_millis(FRAME_MS as u64).checked_sub(last.elapsed()) {
@@ -247,4 +322,36 @@ fn main() -> Result<()> {
         machine.framebuffer().len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_virtual_keypad_flag() {
+        let args = Args::try_parse_from(["zmaeeemu", "game.app", "--virtual-keypad"]).unwrap();
+        assert!(args.virtual_keypad);
+    }
+
+    #[test]
+    fn parses_key_remappings() {
+        let args = Args::try_parse_from([
+            "zmaeeemu",
+            "game.app",
+            "--remap",
+            "enter:space",
+            "--remap",
+            "up:w",
+        ])
+        .unwrap();
+
+        assert_eq!(args.remappings.len(), 2);
+        assert_eq!(args.remappings[0].to_string(), "enter:space");
+    }
+
+    #[test]
+    fn rejects_invalid_key_remappings() {
+        assert!(Args::try_parse_from(["zmaeeemu", "game.app", "--remap", "enter:escape"]).is_err());
+    }
 }

@@ -48,6 +48,8 @@ zmaeeemu [OPTIONS] <APP>
 | `--frames <COUNT>` | integer | unlimited | Stop after this many frames |
 | `--window` | flag | off | Keep presenting frames in a window even with `--frames` |
 | `--screenshot <PATH>` | path | — | Save the final frame as a PNG |
+| `--virtual-keypad` | flag | off | Draw an interactive 20-key phone keypad below the game screen. |
+| `--remap <GUEST_KEY:KEY>` | `GUEST_KEY:KEY` | — | Remap a guest key to a host key. Repeatable. |
 
 Without `--frames`, a window opens and runs until it is closed. With
 `--frames` the run is headless by default; add `--window` to display those
@@ -82,26 +84,83 @@ final non-black pixel count to stderr.
 | Phone input | Keyboard |
 |---|---|
 | Direction pad | Arrow keys |
-| OK / centre key | `Space`, `Enter`, `NumPad Enter` |
-| Left soft key | `Z` |
-| Right soft key / back | `X`, `Backspace`, `Escape` |
-| Call key | `Tab` |
+| OK / centre key | `Enter` |
+| Left soft key | `X` |
+| Right soft key | `Z` |
+| Call key | `Q` |
 | Digits `0`–`9` | `0`–`9` |
 | `*` | `S` |
-| `#` | `D` |
+| `#` | `A` |
+| Exit | `Escape` |
 
-Key transitions are sent as down/up MTK key events. `Escape` acts as the
-right soft key, so use the window close button (or `--frames`) to exit.
+Key transitions are sent as down/up MTK key events. `W` and `RightShift` are
+unused, and every guest key has exactly one physical key with no aliases. Press
+`Escape` (or use the window close button, or `--frames` in headless runs) to
+exit.
+
+The `--remap` option rebinds a guest key to any host key using
+`GUEST_KEY:KEY` syntax. Guest key names are `0`–`9`, `q` (left soft key),
+`e` (right soft key), `enter` (OK / centre), `left`, `right`, `up`, `down`,
+`call`, `n` (`*`), and `m` (`#`); host keys use names such as `space`, `x`,
+`f1`, or `backspace`. Escape cannot be used as a remap target:
+
+```bash
+# Confirm with F1 instead of Enter
+zmaeeemu path/to/00000409.app --remap enter:f1
+
+# Put the dpad on WASD and bind Call to C
+zmaeeemu path/to/00000409.app --remap up:w --remap down:s --remap left:a --remap right:d \
+  --remap call:c
+```
+
+### Gamepad
+
+A connected physical gamepad uses the same RetroPad layout as the libretro
+core. Keyboard, gamepad and mouse input combine as a logical OR per guest key:
+
+| RetroPad | Guest key |
+|---|---|
+| D-pad, left/right sticks | Direction pad |
+| Start | OK / centre key |
+| A | Left soft key |
+| B | Right soft key |
+| X | `*` |
+| Y | `#` |
+| L | Call key |
+| Hold L3 (left stick click) + D-pad/sticks | Digits 1–4 (up, down, left, right) |
+| Hold L3 + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
+| Hold L3 + Start | Digit 9 |
+| Hold L3 + L | Digit 0 |
+
+`L3` is a pure modifier: while held the normal pad keys are suppressed and the
+chords type the numeric keypad; `L3` alone sends nothing. `R`, `Select`, `L2`,
+`R2` and `R3` are unused, so every guest key has exactly one pad button or
+chord.
 
 ### Touchscreen
 
-Holding the left mouse button over the window sends a touch contact at the
+Holding the left mouse button over the game area sends a touch contact at the
 corresponding guest pixel; moving while held sends drag moves and releasing
 lifts the contact. Coordinates are scaled from the window size to the guest
 screen and clamped to its bounds. Idle mouse positions produce no events.
 
-There is no virtual keypad, gamepad mapping, key remapping or display filter
-in the standalone frontend.
+### Virtual keypad
+
+`--virtual-keypad` appends a phone-shaped 3×7 keypad dock below the game
+screen and grows the window accordingly. It exposes all 20 guest keys: `L`/`R`
+soft keys, the D-pad with `OK`, `C` (call), digits `1`–`9`/`0`, `*` and `#`.
+Clicking a key holds it while the mouse button is down and releases it when
+released; keyboard, gamepad and keypad presses combine as a logical OR per
+guest key. While the keypad dock is enabled, clicks below the game area drive
+the dock instead of sending touch contacts, and clicks on the game area still
+send touch pointers. The same dock is available in the libretro core through
+the `Virtual Keypad` core option.
+
+```bash
+zmaeeemu path/to/00000409.app --virtual-keypad
+```
+
+There is no display filter in the standalone frontend.
 
 ## Save data
 

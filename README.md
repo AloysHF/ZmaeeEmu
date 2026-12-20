@@ -80,10 +80,12 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
 - **Input and timing** — MTK key events and touch press/drag/release edge
   generation clamped to the guest screen; 50 ms frame pacing (20 fps); a guest
   clock driven by elapsed frame time plus executed instructions.
-- **Frontends** — standalone desktop window (minifb, keyboard, mouse-as-touch,
-  PNG screenshot), libretro core (RGB565 video, RetroPad/keyboard/pointer
-  input, reset, frontend save directory, debug-log core option), and an
-  EmulatorJS WebAssembly bundle build script.
+- **Frontends** — standalone desktop window (minifb, keyboard with
+  `--remap GUEST_KEY:KEY` key remapping, mouse-as-touch, optional
+  `--virtual-keypad` dock, PNG screenshot), libretro core (RGB565 video,
+  RetroPad/keyboard/pointer input, `Virtual Keypad` core option, reset,
+  frontend save directory, debug-log core option), and an EmulatorJS
+  WebAssembly bundle build script.
 - **Tooling** — `zmaee_info`, `zmaee_disasm`, `zmaee_headless` and
   `zmaee_regress`, with deterministic key/touch scripts, screenshots, slot
   statistics and strict failure modes.
@@ -212,22 +214,42 @@ See [Architecture](docs/architecture.md) for implementation details.
 ## Controls
 
 Apps expect a feature-phone keypad and a touchscreen. The standalone frontend
-maps keyboard keys and the mouse; the libretro core maps RetroPad, keyboard and
-pointer devices.
+maps keyboard keys, a physical gamepad and the mouse; the libretro core maps
+the same RetroPad layout, keyboard and pointer devices.
 
-| Phone control | Standalone keyboard | Libretro |
+| Phone control | Standalone keyboard | Gamepad / RetroPad |
 | --- | --- | --- |
-| Direction pad | Arrow keys | D-pad; keyboard arrows are not polled |
-| OK / centre key | `Space`, `Enter`, `NumPad Enter` | `A`; `Enter`/`NumPad Enter` via keyboard |
-| Left soft key | `Z` | `Y` or `L` |
-| Right soft key / back | `X`, `Backspace`, `Escape` | `B`, `R`, `Select`; `Backspace`/`Escape` via keyboard |
-| Call key | `Tab` | `Start` |
-| Digits `0`–`9` | `0`–`9` | `0`–`9` via keyboard |
-| `*` / `#` | `S` / `D` | `*` / `#` via keyboard |
+| Direction pad | Arrow keys | D-pad, left/right sticks |
+| OK / centre key | `Enter` | `Start` |
+| Left soft key | `X` | `A` |
+| Right soft key | `Z` | `B` |
+| `*` | `S` | `X` |
+| `#` | `A` | `Y` |
+| Call key | `Q` | `L` |
+| Digits `0`–`9` | `0`–`9` | Hold `L3` + D-pad/sticks (1–4), A/B/X/Y (5–8), Start (9), L (0) |
 | Touchscreen | Hold left mouse button and drag | Pointer device (port 0), normalized coordinates |
 
-There is no virtual phone keypad and no key-remapping option. In RetroArch,
-enable **Game Focus** so keyboard digits and symbols reach the core.
+`L3` (left stick click) is a pure modifier: while held the normal pad keys are
+suppressed and the chords type the numeric keypad; `L3` alone sends nothing.
+`R`, `Select`, `L2`, `R2` and `R3` are unused. `W` and `RightShift` are unused
+on the keyboard. Every guest key has exactly one keyboard key and one RetroPad
+button or chord, with no aliases.
+
+The libretro core polls the same keyboard layout as the standalone window
+through `RETRO_DEVICE_KEYBOARD` and uses the same RetroPad layout. RetroArch's
+default keyboard-to-RetroPad bindings (`X`→A, `Z`→B, `S`→X, `A`→Y, `Q`→L,
+`Enter`→Start, arrows→D-pad) produce the same guest keys as the direct
+keyboard table, so both routes agree and one physical key never presses two
+guest keys. Enable **Game Focus** in RetroArch so keyboard input reaches the
+core without triggering frontend hotkeys.
+
+The standalone window draws a clickable 20-key phone keypad dock below the
+game with `--virtual-keypad`; the libretro core exposes the same dock through
+the `Virtual Keypad` core option and lets the pointer click its buttons. The
+standalone window also accepts repeatable `--remap GUEST_KEY:KEY` entries (for
+example `--remap enter:f1`) to rebind guest keys; guest key names are
+`0`–`9`, `q`, `e`, `enter`, `left`, `right`, `up`, `down`, `call`, `n` (`*`)
+and `m` (`#`).
 
 ## Game Compatibility
 

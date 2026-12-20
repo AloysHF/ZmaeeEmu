@@ -65,16 +65,21 @@ Load failures are reported through RetroArch's message callback
   `base_width`/`base_height`, aspect ratio and a 20 fps timing rate
   (`FRAME_MS = 50`). The video callback receives the presented frame with
   stride `width * 2` bytes, including the same bytes as the headless runner.
+  With `Virtual Keypad` enabled the presented canvas appends the keypad dock
+  below the guest screen and geometry is updated through `SET_GEOMETRY`.
 - **Input** — RetroPad port 0, keyboard (`RETRO_DEVICE_KEYBOARD`) and pointer
-  device port 0; input descriptors are registered for the RetroPad mapping.
+  device port 0; input descriptors are registered for the RetroPad layout and
+  pointer/keypad input.
 - **Reset** — flushes pending saves and boots a fresh machine with the same
   screen size, save directory and debug-log setting.
 - **Saves** — guest file writes are stored under
   `<frontend save directory>/zmaeeemu/<applet-id>/` when the frontend provides
   a save directory, otherwise under the platform temporary directory. See
   [Game File Formats](Game-File-Formats.md#save-data).
-- **Core option** — `CPU/HLE Debug Logging` (`zmaeeemu_debug_logging`:
-  `disabled` default, `enabled`) controls guest service tracing.
+- **Core options** — `CPU/HLE Debug Logging` (`zmaeeemu_debug_logging`:
+  `disabled` default, `enabled`) controls guest service tracing; `Virtual
+  Keypad` (`zmaeeemu_virtual_keypad`: `disabled` default, `enabled`) appends
+  the clickable 20-key phone keypad dock below the guest screen.
 - **Input polling** — changes between frames generate key down/up and touch
   down/move/up events; held keys are released when no longer reported.
 
@@ -85,8 +90,7 @@ Not implemented in the core:
   and serialize/unserialize return `false`.
 - **Cheats and memory exposure** — `cheats = false`,
   `memory_descriptors = false`, memory accessors return null/0.
-- **Virtual keypad / filters** — no on-screen keypad option and no display
-  filters.
+- **Display filters** — no display filters.
 
 ## Controls
 
@@ -94,29 +98,49 @@ Not implemented in the core:
 
 | RetroPad input | Guest key |
 |---|---|
-| D-pad Up / Down / Left / Right | Up / Down / Left / Right |
-| A | OK / centre key (MTK 25) |
+| D-pad, left/right sticks | Up / Down / Left / Right |
+| Start | OK / centre key (MTK 25) |
+| A | Left soft key (MTK 10) |
 | B | Right soft key (MTK 11) |
-| Y, L | Left soft key (MTK 10) |
-| R | Right soft key (MTK 11) |
-| Start | Call key (MTK 17) |
-| Select | Right soft key (MTK 11) |
+| X | `*` (MTK 20) |
+| Y | `#` (MTK 21) |
+| L | Call key (MTK 17) |
+| Hold L3 + D-pad/sticks | Digits 1–4 (up, down, left, right) |
+| Hold L3 + A/B/X/Y | Digits 5 / 6 / 7 / 8 |
+| Hold L3 + Start | Digit 9 |
+| Hold L3 + L | Digit 0 |
+
+`L3` is a pure modifier: while held the normal pad keys are suppressed and the
+chords type the numeric keypad; `L3` alone sends nothing. `R`, `Select`, `L2`
+and `R2` are unused, and every guest key has exactly one pad button or chord
+with no aliases. The input descriptors registered with the frontend expose
+the same layout.
 
 ### Keyboard
 
-Keyboard input is polled through `RETRO_DEVICE_KEYBOARD`:
+Keyboard input is polled through `RETRO_DEVICE_KEYBOARD` and mirrors the
+standalone keyboard layout:
 
 | Keyboard | Guest key |
 |---|---|
 | `0`–`9` | Digits 0–9 |
-| `*` | `*` (MTK 20) |
-| `#` | `#` (MTK 21) |
-| `Enter`, `NumPad Enter` | OK / centre key (MTK 25) |
-| `Backspace`, `Escape` | Right soft key (MTK 11) |
+| Arrow keys | Direction keys |
+| `Enter` | OK / centre key (MTK 25) |
+| `X` | Left soft key (MTK 10) |
+| `Z` | Right soft key (MTK 11) |
+| `S` | `*` (MTK 20) |
+| `A` | `#` (MTK 21) |
+| `Q` | Call key (MTK 17) |
 
-Enable **Game Focus** (default Scroll Lock) in RetroArch so keyboard keys reach
-the core instead of triggering RetroArch hotkeys. RetroPad and keyboard states
-combine as a logical OR per guest key.
+`W` and `RightShift` are unused, and every guest key has exactly one physical
+key with no aliases. RetroPad and keyboard states combine as a logical OR per
+guest key.
+
+RetroArch's default keyboard-to-RetroPad bindings (`X`→A, `Z`→B, `S`→X,
+`A`→Y, `Q`→L, `Enter`→Start, arrows→D-pad) produce the same guest keys as the
+direct keyboard table, so both routes agree and one physical key never presses
+two guest keys. Enable **Game Focus** (default Scroll Lock) in RetroArch so
+keyboard input reaches the core without triggering frontend hotkeys.
 
 ### Pointer and touch
 
@@ -126,6 +150,13 @@ The pointer device on **port 0** supplies touchscreen presses and drags.
 contact at the last reported position. Coordinates are clamped to the guest
 raster; repeated identical samples emit no duplicate events. The frontend must
 provide normalized pointer coordinates.
+
+When `Virtual Keypad` is enabled, pointer coordinates are normalized against
+the full presented canvas (game screen plus dock). Presses below the guest
+screen hit the keypad buttons (`L`, `R`, D-pad, `OK`, `C`, `1`–`9`, `0`, `*`,
+`#`) and hold that guest key while pressed; presses on the guest area continue
+to send touch contacts. The dock covers all 20 guest keys and combines with
+RetroPad and keyboard states as a logical OR per guest key.
 
 ## Reset and save directory
 

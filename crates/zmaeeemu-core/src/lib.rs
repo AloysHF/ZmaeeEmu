@@ -19,6 +19,7 @@ pub mod image;
 pub mod machine;
 pub mod mem;
 pub mod plat;
+pub mod virtual_keypad;
 
 pub use cpu::ArmCpu;
 pub use format::{AppError, AppPackage};
