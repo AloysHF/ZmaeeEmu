@@ -93,8 +93,9 @@ fn rgb565_to_0rgb(pixel: u16) -> u32 {
     0xFF00_0000 | ((r << 3) | (r >> 2)) << 16 | ((g << 2) | (g >> 4)) << 8 | ((b << 3) | (b >> 2))
 }
 
-/// Compose the presented canvas: guest pixels on top, keypad dock below when
-/// enabled. Returns the canvas width and height.
+/// Compose the presented canvas: guest pixels hosted inside the keypad layout
+/// (dock below in portrait, side rails in landscape) when enabled. Returns
+/// the canvas width and height.
 fn compose_frame(
     canvas: &mut Vec<u16>,
     machine: &ZmaeeMachine,
@@ -102,24 +103,30 @@ fn compose_frame(
     held: Option<u32>,
 ) -> (usize, usize) {
     let (width, height) = (machine.screen.0 as usize, machine.screen.1 as usize);
-    let canvas_height = if keypad {
-        Layout::canvas_height(width as u32, height as u32) as usize
-    } else {
-        height
-    };
     canvas.clear();
-    canvas.resize(width * canvas_height, 0);
-    canvas[..width * height].copy_from_slice(machine.framebuffer());
-    if keypad {
-        virtual_keypad::draw(
-            canvas,
-            width as u32,
-            canvas_height as u32,
-            height as u32,
-            held,
-        );
+    if !keypad {
+        canvas.extend_from_slice(machine.framebuffer());
+        return (width, height);
     }
-    (width, canvas_height)
+    let layout = Layout::new(width as u32, height as u32);
+    let canvas_width = layout.width() as usize;
+    let canvas_height = layout.height() as usize;
+    let guest_x = layout.guest_x() as usize;
+    canvas.resize(canvas_width * canvas_height, 0);
+    for row in 0..height {
+        let src = &machine.framebuffer()[row * width..(row + 1) * width];
+        let dst = row * canvas_width + guest_x;
+        canvas[dst..dst + width].copy_from_slice(src);
+    }
+    virtual_keypad::draw(
+        canvas,
+        canvas_width as u32,
+        canvas_height as u32,
+        width as u32,
+        height as u32,
+        held,
+    );
+    (canvas_width, canvas_height)
 }
 
 /// Feeds this frame's merged keyboard, gamepad and keypad state into the
@@ -205,17 +212,18 @@ fn main() -> Result<()> {
         "boot ok: handler={:#x} screen={width}x{height}",
         machine.handler()
     );
-    let canvas_height = if args.virtual_keypad {
-        Layout::canvas_height(width, height)
+    let layout = Layout::new(width, height);
+    let (canvas_width, canvas_height) = if args.virtual_keypad {
+        (layout.width() as u32, layout.height() as u32)
     } else {
-        height
+        (width, height)
     };
 
     let interactive = args.window || args.frames.is_none();
     let mut window = if interactive {
         let mut window = Window::new(
             "ZmaeeEmu",
-            width as usize,
+            canvas_width as usize,
             canvas_height as usize,
             WindowOptions {
                 resize: true,
@@ -231,10 +239,9 @@ fn main() -> Result<()> {
     };
 
     let mut held = Vec::new();
-    let mut buffer = vec![0u32; (width * canvas_height) as usize];
+    let mut buffer = vec![0u32; (canvas_width * canvas_height) as usize];
     let mut canvas = Vec::new();
     let mut keypad_hold = KeypadHold::new();
-    let layout = Layout::new(width, height);
     let mut frames = 0u32;
     let limit = args.frames.unwrap_or(u32::MAX);
     let mut last = Instant::now();
@@ -254,7 +261,7 @@ fn main() -> Result<()> {
                     .get_unscaled_mouse_pos(MouseMode::Clamp)
                     .map(|(x, y)| {
                         (
-                            (x * width as f32 / w.max(1) as f32) as i32,
+                            (x * canvas_width as f32 / w.max(1) as f32) as i32,
                             (y * canvas_height as f32 / h.max(1) as f32) as i32,
                         )
                     })
@@ -263,12 +270,15 @@ fn main() -> Result<()> {
             };
             let mut point = None;
             match (args.virtual_keypad, mouse) {
-                (true, Some((x, y))) if y >= height as i32 => {
+                (true, Some((x, y))) if layout.in_keypad_area(x, y) => {
                     keypad_hold.set(layout.button_at(x, y).map(|button| button.key));
                 }
                 (true, Some((x, y))) => {
                     keypad_hold.clear();
-                    point = Some((x.max(0) as u32, y.max(0) as u32));
+                    point = Some((
+                        (x - layout.guest_x()).max(0) as u32,
+                        (y - layout.guest_y()).max(0) as u32,
+                    ));
                 }
                 (true, None) => keypad_hold.clear(),
                 (false, Some((x, y))) => {

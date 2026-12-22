@@ -91,6 +91,10 @@ pub const RETRO_ENVIRONMENT_GET_LOG_INTERFACE: u32 = 27;
 pub const RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY: u32 = 31;
 pub const RETRO_ENVIRONMENT_SET_GEOMETRY: u32 = 37;
 pub const RETRO_ENVIRONMENT_SET_MEMORY_MAPS: u32 = 36 | 0x1_0000;
+/// Private extension shared by the in-house cores: the frontend writes a
+/// `u32` (0 = portrait, 1 = landscape) describing the host display
+/// orientation, so the keypad follows the phone rather than the guest screen.
+pub const RETRO_ENVIRONMENT_GET_HOST_ORIENTATION: u32 = 0x2_0000 | 1;
 
 /// Region identifiers.
 pub const RETRO_REGION_NTSC: u32 = 0;
