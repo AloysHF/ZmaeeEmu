@@ -243,9 +243,11 @@ keyboard table, so both routes agree and one physical key never presses two
 guest keys. Enable **Game Focus** in RetroArch so keyboard input reaches the
 core without triggering frontend hotkeys.
 
-The standalone window draws a clickable 20-key phone keypad dock below the
-game with `--virtual-keypad`; the libretro core exposes the same dock through
-the `Virtual Keypad` core option and lets the pointer click its buttons. The
+The standalone window draws a clickable 20-key phone keypad around the game
+with `--virtual-keypad` (a dock below in portrait, side rails in landscape);
+the libretro core exposes the same keypad through the `Virtual Keypad` core
+option, following the host display orientation reported by the frontend, and
+lets the pointer click its buttons. The
 standalone window also accepts repeatable `--remap GUEST_KEY:KEY` entries (for
 example `--remap enter:f1`) to rebind guest keys; guest key names are
 `0`–`9`, `q`, `e`, `enter`, `left`, `right`, `up`, `down`, `call`, `n` (`*`)

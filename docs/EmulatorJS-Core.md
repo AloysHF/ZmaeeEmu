@@ -139,7 +139,8 @@ Z, S, A, Q) and the pointer device on port 0, as described under
 [RetroArch Core controls](RetroArch-Core.md#controls); whether raw keyboard
 and pointer events reach the core depends on the EmulatorJS runtime and its
 control settings. The core exposes the `Virtual Keypad` core option (disabled
-by default) which appends a clickable 20-key phone keypad dock; whether the
+by default) which draws a clickable 20-key phone keypad around the game (a
+dock below in portrait, side rails in landscape); whether the
 EmulatorJS UI exposes that option and forwards pointer clicks depends on the
 host build.
 
@@ -197,7 +198,7 @@ core files.
   the page's memory.
 - The `Virtual Keypad` core option is disabled by default; digits and symbols
   are reachable through RetroPad, the libretro keyboard device if the
-  EmulatorJS runtime forwards it, or the virtual keypad dock when the frontend
+  EmulatorJS runtime forwards it, or the virtual keypad when the frontend
   exposes the core option and forwards pointer clicks.
 - Applets with companion resources require those files to be mounted next to
   the `.app` in the virtual filesystem.

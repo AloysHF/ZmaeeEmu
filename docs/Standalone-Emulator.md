@@ -48,7 +48,7 @@ zmaeeemu [OPTIONS] <APP>
 | `--frames <COUNT>` | integer | unlimited | Stop after this many frames |
 | `--window` | flag | off | Keep presenting frames in a window even with `--frames` |
 | `--screenshot <PATH>` | path | — | Save the final frame as a PNG |
-| `--virtual-keypad` | flag | off | Draw an interactive 20-key phone keypad below the game screen. |
+| `--virtual-keypad` | flag | off | Draw an interactive 20-key phone keypad around the game screen (dock below in portrait, side rails in landscape). |
 | `--remap <GUEST_KEY:KEY>` | `GUEST_KEY:KEY` | — | Remap a guest key to a host key. Repeatable. |
 
 Without `--frames`, a window opens and runs until it is closed. With
@@ -146,15 +146,17 @@ screen and clamped to its bounds. Idle mouse positions produce no events.
 
 ### Virtual keypad
 
-`--virtual-keypad` appends a phone-shaped 3×7 keypad dock below the game
-screen and grows the window accordingly. It exposes all 20 guest keys: `L`/`R`
-soft keys, the D-pad with `OK`, `C` (call), digits `1`–`9`/`0`, `*` and `#`.
-Clicking a key holds it while the mouse button is down and releases it when
-released; keyboard, gamepad and keypad presses combine as a logical OR per
-guest key. While the keypad dock is enabled, clicks below the game area drive
-the dock instead of sending touch contacts, and clicks on the game area still
-send touch pointers. The same dock is available in the libretro core through
-the `Virtual Keypad` core option.
+`--virtual-keypad` draws a phone-shaped keypad around the game screen: a 3×7
+dock below in portrait, or two 3×4 side rails flanking the centred game in
+landscape, and grows the window accordingly. It exposes all 20 guest keys:
+`L`/`R` soft keys, the D-pad with `OK`, `C` (call), digits `1`–`9`/`0`, `*`
+and `#`, plus a decorative red hang-up handset key in the right cell of the
+down row that emits no guest key. Clicking a key holds it while the mouse
+button is down and releases it when released; keyboard, gamepad and keypad
+presses combine as a logical OR per guest key. While the keypad is enabled,
+clicks on the keypad drive its buttons instead of sending touch contacts, and
+clicks on the game area still send touch pointers. The same keypad is
+available in the libretro core through the `Virtual Keypad` core option.
 
 ```bash
 zmaeeemu path/to/00000409.app --virtual-keypad

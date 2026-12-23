@@ -65,8 +65,9 @@ Load failures are reported through RetroArch's message callback
   `base_width`/`base_height`, aspect ratio and a 20 fps timing rate
   (`FRAME_MS = 50`). The video callback receives the presented frame with
   stride `width * 2` bytes, including the same bytes as the headless runner.
-  With `Virtual Keypad` enabled the presented canvas appends the keypad dock
-  below the guest screen and geometry is updated through `SET_GEOMETRY`.
+  With `Virtual Keypad` enabled the presented canvas grows to fit the keypad
+  (a dock below in portrait, side rails in landscape) and geometry is updated
+  through `SET_GEOMETRY`.
 - **Input** — RetroPad port 0, keyboard (`RETRO_DEVICE_KEYBOARD`) and pointer
   device port 0; input descriptors are registered for the RetroPad layout and
   pointer/keypad input.
@@ -78,8 +79,10 @@ Load failures are reported through RetroArch's message callback
   [Game File Formats](Game-File-Formats.md#save-data).
 - **Core options** — `CPU/HLE Debug Logging` (`zmaeeemu_debug_logging`:
   `disabled` default, `enabled`) controls guest service tracing; `Virtual
-  Keypad` (`zmaeeemu_virtual_keypad`: `disabled` default, `enabled`) appends
-  the clickable 20-key phone keypad dock below the guest screen.
+  Keypad` (`zmaeeemu_virtual_keypad`: `disabled` default, `enabled`) draws
+  the clickable 20-key phone keypad around the guest screen — a dock below in
+  portrait, or side rails flanking the centred game in landscape, following
+  the host display orientation reported by the frontend.
 - **Input polling** — changes between frames generate key down/up and touch
   down/move/up events; held keys are released when no longer reported.
 
@@ -152,11 +155,18 @@ raster; repeated identical samples emit no duplicate events. The frontend must
 provide normalized pointer coordinates.
 
 When `Virtual Keypad` is enabled, pointer coordinates are normalized against
-the full presented canvas (game screen plus dock). Presses below the guest
-screen hit the keypad buttons (`L`, `R`, D-pad, `OK`, `C`, `1`–`9`, `0`, `*`,
-`#`) and hold that guest key while pressed; presses on the guest area continue
-to send touch contacts. The dock covers all 20 guest keys and combines with
-RetroPad and keyboard states as a logical OR per guest key.
+the full presented canvas (game screen plus keypad). Presses inside the
+keypad hit its buttons (`L`, `R`, D-pad, `OK`, `C`, `1`–`9`, `0`, `*`, `#`)
+and hold that guest key while pressed; presses on the guest area continue to
+send touch contacts. The layout follows the host display orientation reported
+by the frontend through the private environment command
+`RETRO_ENVIRONMENT_GET_HOST_ORIENTATION` (`0x20001`): a portrait host gets a
+3×7 dock below the game, a landscape host gets two 3×4 side rails flanking the
+centred game; without that report the core falls back to the guest screen
+orientation. The `C` (call) key is a real guest key; the hang-up cell renders
+a decorative red handset key that emits no key. The keypad covers all 20
+guest keys and combines with RetroPad and keyboard states as a logical OR per
+guest key.
 
 ## Reset and save directory
 

@@ -10,7 +10,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
-use zmaeeemu_core::virtual_keypad::{self, KeypadHold, Layout};
+use zmaeeemu_core::virtual_keypad::{self, KeypadHold, KeypadOrientation, Layout};
 use zmaeeemu_core::{AppPackage, BootOptions, InputEvent, ZmaeeMachine, FRAME_MS};
 
 use super::callbacks;
@@ -265,37 +265,62 @@ fn pointer_axis(value: i16, extent: u32) -> u32 {
     (scaled * extent / 65534).min(extent.saturating_sub(1))
 }
 
-/// Height of the presented canvas: the guest screen plus the keypad dock when
-/// enabled.
-fn presented_height(virtual_keypad: bool, width: u32, height: u32) -> u32 {
-    if virtual_keypad {
-        Layout::canvas_height(width, height)
+/// Ask the frontend which way its display is oriented.
+///
+/// Frontends without this private extension return false, leaving the keypad
+/// layout on the guest screen aspect ratio.
+fn host_keypad_orientation() -> KeypadOrientation {
+    let mut landscape: u32 = 0;
+    if !callbacks::environment(
+        RETRO_ENVIRONMENT_GET_HOST_ORIENTATION,
+        ptr::addr_of_mut!(landscape).cast(),
+    ) {
+        return KeypadOrientation::Auto;
+    }
+    if landscape != 0 {
+        KeypadOrientation::Landscape
     } else {
-        height
+        KeypadOrientation::Portrait
     }
 }
 
-fn notify_display_geometry(emulator: &mut Emulator) {
+/// Presented canvas size: the guest screen, or the guest plus the keypad dock
+/// (portrait) / side rails (landscape) when the keypad is enabled.
+fn presented_size(
+    virtual_keypad: bool,
+    width: u32,
+    height: u32,
+    orientation: KeypadOrientation,
+) -> (u32, u32) {
+    if virtual_keypad {
+        Layout::with_orientation(width, height, orientation).canvas_size()
+    } else {
+        (width, height)
+    }
+}
+
+fn notify_display_geometry(emulator: &mut Emulator, orientation: KeypadOrientation) {
     let (width, height) = emulator.screen();
-    let presented = presented_height(emulator.options.virtual_keypad, width, height);
-    if emulator.presented_size == (width, presented) {
+    let (presented_width, presented_height) =
+        presented_size(emulator.options.virtual_keypad, width, height, orientation);
+    if emulator.presented_size == (presented_width, presented_height) {
         return;
     }
     let geometry = retro_game_geometry {
-        base_width: width,
-        base_height: presented,
-        max_width: 1024,
-        max_height: presented_height(true, width, height).max(1024),
-        aspect_ratio: width as f32 / presented as f32,
+        base_width: presented_width,
+        base_height: presented_height,
+        max_width: presented_width,
+        max_height: presented_height,
+        aspect_ratio: presented_width as f32 / presented_height as f32,
     };
     callbacks::environment(
         RETRO_ENVIRONMENT_SET_GEOMETRY,
         &geometry as *const _ as *mut c_void,
     );
-    emulator.presented_size = (width, presented);
+    emulator.presented_size = (presented_width, presented_height);
 }
 
-fn update_input(emulator: &mut Emulator) {
+fn update_input(emulator: &mut Emulator, orientation: KeypadOrientation) {
     callbacks::input_poll();
     let pad = |id: u32| callbacks::input_state(0, RETRO_DEVICE_JOYPAD, 0, id) != 0;
     let analog = |index: u32, id: u32| callbacks::input_state(0, RETRO_DEVICE_ANALOG, index, id);
@@ -304,20 +329,28 @@ fn update_input(emulator: &mut Emulator) {
 
     let pointer = |id| callbacks::input_state(0, RETRO_DEVICE_POINTER, 0, id);
     let (width, height) = emulator.screen();
-    let presented = presented_height(emulator.options.virtual_keypad, width, height);
+    let (canvas_width, canvas_height) =
+        presented_size(emulator.options.virtual_keypad, width, height, orientation);
     let point = if pointer(RETRO_DEVICE_ID_POINTER_PRESSED) != 0 {
-        let x = pointer_axis(pointer(RETRO_DEVICE_ID_POINTER_X), width);
-        let y = pointer_axis(pointer(RETRO_DEVICE_ID_POINTER_Y), presented);
-        if emulator.options.virtual_keypad && y >= height {
+        let x = pointer_axis(pointer(RETRO_DEVICE_ID_POINTER_X), canvas_width);
+        let y = pointer_axis(pointer(RETRO_DEVICE_ID_POINTER_Y), canvas_height);
+        let layout = Layout::with_orientation(width, height, orientation);
+        if emulator.options.virtual_keypad && layout.in_keypad_area(x as i32, y as i32) {
             emulator.keypad.set(
-                Layout::new(width, height)
+                layout
                     .button_at(x as i32, y as i32)
                     .map(|button| button.key),
             );
             None
         } else {
             emulator.keypad.clear();
-            Some((x, y.min(height.saturating_sub(1))))
+            let px = x
+                .saturating_sub(layout.guest_x() as u32)
+                .min(width.saturating_sub(1));
+            let py = y
+                .saturating_sub(layout.guest_y() as u32)
+                .min(height.saturating_sub(1));
+            Some((px, py))
         }
     } else {
         emulator.keypad.clear();
@@ -485,15 +518,16 @@ pub unsafe extern "C" fn retro_get_system_av_info(info: *mut retro_system_av_inf
             .as_ref()
             .is_some_and(|e| e.options.virtual_keypad)
     };
-    let presented = presented_height(virtual_keypad, width, height);
+    let (presented_width, presented_height) =
+        presented_size(virtual_keypad, width, height, host_keypad_orientation());
     unsafe {
         *info = retro_system_av_info {
             geometry: retro_game_geometry {
-                base_width: width,
-                base_height: presented,
-                max_width: 1024,
-                max_height: presented_height(true, width, height).max(1024),
-                aspect_ratio: width as f32 / presented as f32,
+                base_width: presented_width,
+                base_height: presented_height,
+                max_width: presented_width,
+                max_height: presented_height,
+                aspect_ratio: presented_width as f32 / presented_height as f32,
             },
             timing: retro_system_timing {
                 fps: 1000.0 / FRAME_MS as f64,
@@ -577,34 +611,68 @@ pub extern "C" fn retro_run() {
                 emulator.keypad.clear();
             }
         }
-        update_input(emulator);
+        let orientation = host_keypad_orientation();
+        update_input(emulator, orientation);
         emulator.machine.run_frame(FRAME_MS);
-        notify_display_geometry(emulator);
+        notify_display_geometry(emulator, orientation);
 
         let (width, height) = emulator.screen();
-        let presented = presented_height(emulator.options.virtual_keypad, width, height);
         let pixels = emulator.machine.framebuffer();
-        emulator.frame.clear();
-        emulator.frame.extend_from_slice(pixels);
-        if emulator.options.virtual_keypad {
-            emulator
-                .frame
-                .resize(width as usize * presented as usize, 0);
-            virtual_keypad::draw(
-                &mut emulator.frame,
-                width,
-                presented,
-                height,
-                emulator.keypad.held(),
-            );
-        }
+        let (canvas_width, canvas_height) = compose_frame(
+            &mut emulator.frame,
+            pixels,
+            width,
+            height,
+            emulator.options.virtual_keypad,
+            orientation,
+            emulator.keypad.held(),
+        );
         callbacks::video_refresh(
             emulator.frame.as_ptr() as *const c_void,
-            width,
-            presented,
-            width as usize * 2,
+            canvas_width,
+            canvas_height,
+            canvas_width as usize * 2,
         );
     });
+}
+
+/// Build the presented frame: the guest pixels placed at the layout's guest
+/// origin, plus the keypad when it is enabled. Returns the canvas size.
+fn compose_frame(
+    frame: &mut Vec<u16>,
+    pixels: &[u16],
+    width: u32,
+    height: u32,
+    virtual_keypad: bool,
+    orientation: KeypadOrientation,
+    held: Option<u32>,
+) -> (u32, u32) {
+    frame.clear();
+    if !virtual_keypad {
+        frame.extend_from_slice(pixels);
+        return (width, height);
+    }
+    let layout = Layout::with_orientation(width, height, orientation);
+    let (canvas_width, canvas_height) = layout.canvas_size();
+    let guest_x = layout.guest_x() as usize;
+    let guest_y = layout.guest_y() as usize;
+    let canvas_width_usize = canvas_width as usize;
+    frame.resize(canvas_width_usize * canvas_height as usize, 0);
+    for row in 0..height as usize {
+        let src = &pixels[row * width as usize..(row + 1) * width as usize];
+        let dst = (row + guest_y) * canvas_width_usize + guest_x;
+        frame[dst..dst + width as usize].copy_from_slice(src);
+    }
+    virtual_keypad::draw_with_orientation(
+        frame,
+        canvas_width,
+        canvas_height,
+        width,
+        height,
+        orientation,
+        held,
+    );
+    (canvas_width, canvas_height)
 }
 
 #[no_mangle]
@@ -1001,9 +1069,14 @@ mod tests {
     #[test]
     fn keypad_dock_adds_height_and_hits_its_buttons() {
         let (width, height) = (240, 320);
-        let presented = presented_height(true, width, height);
-        assert_eq!(presented, Layout::canvas_height(width, height));
-        assert_eq!(presented_height(false, width, height), height);
+        let (canvas_width, canvas_height) =
+            presented_size(true, width, height, KeypadOrientation::Auto);
+        assert_eq!(canvas_width, width);
+        assert_eq!(canvas_height, Layout::canvas_height(width, height));
+        assert_eq!(
+            presented_size(false, width, height, KeypadOrientation::Auto),
+            (width, height)
+        );
 
         let layout = Layout::new(width, height);
         let ok_rect = layout.button_rect(1, 1).unwrap();
@@ -1015,6 +1088,57 @@ mod tests {
         );
         assert!(y >= height as i32);
         assert_eq!(layout.button_at(0, 400), None);
+    }
+
+    #[test]
+    fn landscape_override_uses_side_rails_for_portrait_guests() {
+        let (canvas_width, canvas_height) =
+            presented_size(true, 240, 320, KeypadOrientation::Landscape);
+        assert!(canvas_width > canvas_height);
+        assert_eq!(canvas_height, 320);
+        let layout = Layout::with_orientation(240, 320, KeypadOrientation::Landscape);
+        assert_eq!(layout.canvas_size(), (canvas_width, canvas_height));
+        assert_eq!(layout.guest_x(), (canvas_width - 240) as i32 / 2);
+    }
+
+    #[test]
+    fn compose_frame_keeps_the_full_portrait_canvas() {
+        // Regression: a portrait canvas is taller than the guest, and the
+        // composed frame must keep the dock area so the keypad is drawn and
+        // the presented size matches the buffer.
+        let (width, height) = (240u32, 320u32);
+        let pixels: Vec<u16> = (0..width * height).map(|i| (i % 0x7FFF) as u16).collect();
+        let mut frame = Vec::new();
+        let (canvas_width, canvas_height) = compose_frame(
+            &mut frame,
+            &pixels,
+            width,
+            height,
+            true,
+            KeypadOrientation::Portrait,
+            None,
+        );
+        assert_eq!(canvas_width, width);
+        assert!(canvas_height > height);
+        assert_eq!(frame.len(), canvas_width as usize * canvas_height as usize);
+        assert_eq!(
+            &frame[..width as usize * height as usize],
+            &pixels[..],
+            "guest pixels must be preserved"
+        );
+        let layout = Layout::with_orientation(width, height, KeypadOrientation::Portrait);
+        let ok = layout.button_rect(1, 1).unwrap();
+        let px = ok.x + ok.width / 2;
+        let py = ok.y + ok.height / 2;
+        assert_eq!(
+            layout.button_at(px, py).map(|button| button.key),
+            Some(zmaeeemu_core::virtual_keypad::KEY_CENTER)
+        );
+        assert_ne!(
+            frame[py as usize * canvas_width as usize + px as usize],
+            0,
+            "the keypad dock was not painted"
+        );
     }
 
     #[test]
