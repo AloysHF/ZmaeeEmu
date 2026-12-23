@@ -617,41 +617,16 @@ pub extern "C" fn retro_run() {
         notify_display_geometry(emulator, orientation);
 
         let (width, height) = emulator.screen();
-        let (canvas_width, canvas_height) =
-            presented_size(emulator.options.virtual_keypad, width, height, orientation);
         let pixels = emulator.machine.framebuffer();
-        emulator.frame.clear();
-        if emulator.options.virtual_keypad {
-            let layout = Layout::with_orientation(width, height, orientation);
-            let guest_x = layout.guest_x() as usize;
-            let guest_y = layout.guest_y() as usize;
-            let canvas_width_usize = canvas_width as usize;
-            emulator
-                .frame
-                .resize(canvas_width_usize * canvas_height as usize, 0);
-            if guest_x == 0 && guest_y == 0 && canvas_width == width {
-                emulator
-                    .frame
-                    .copy_from_slice(&pixels[..width as usize * height as usize]);
-            } else {
-                for row in 0..height as usize {
-                    let src = &pixels[row * width as usize..(row + 1) * width as usize];
-                    let dst = (row + guest_y) * canvas_width_usize + guest_x;
-                    emulator.frame[dst..dst + width as usize].copy_from_slice(src);
-                }
-            }
-            virtual_keypad::draw_with_orientation(
-                &mut emulator.frame,
-                canvas_width,
-                canvas_height,
-                width,
-                height,
-                orientation,
-                emulator.keypad.held(),
-            );
-        } else {
-            emulator.frame.extend_from_slice(pixels);
-        }
+        let (canvas_width, canvas_height) = compose_frame(
+            &mut emulator.frame,
+            pixels,
+            width,
+            height,
+            emulator.options.virtual_keypad,
+            orientation,
+            emulator.keypad.held(),
+        );
         callbacks::video_refresh(
             emulator.frame.as_ptr() as *const c_void,
             canvas_width,
@@ -659,6 +634,45 @@ pub extern "C" fn retro_run() {
             canvas_width as usize * 2,
         );
     });
+}
+
+/// Build the presented frame: the guest pixels placed at the layout's guest
+/// origin, plus the keypad when it is enabled. Returns the canvas size.
+fn compose_frame(
+    frame: &mut Vec<u16>,
+    pixels: &[u16],
+    width: u32,
+    height: u32,
+    virtual_keypad: bool,
+    orientation: KeypadOrientation,
+    held: Option<u32>,
+) -> (u32, u32) {
+    frame.clear();
+    if !virtual_keypad {
+        frame.extend_from_slice(pixels);
+        return (width, height);
+    }
+    let layout = Layout::with_orientation(width, height, orientation);
+    let (canvas_width, canvas_height) = layout.canvas_size();
+    let guest_x = layout.guest_x() as usize;
+    let guest_y = layout.guest_y() as usize;
+    let canvas_width_usize = canvas_width as usize;
+    frame.resize(canvas_width_usize * canvas_height as usize, 0);
+    for row in 0..height as usize {
+        let src = &pixels[row * width as usize..(row + 1) * width as usize];
+        let dst = (row + guest_y) * canvas_width_usize + guest_x;
+        frame[dst..dst + width as usize].copy_from_slice(src);
+    }
+    virtual_keypad::draw_with_orientation(
+        frame,
+        canvas_width,
+        canvas_height,
+        width,
+        height,
+        orientation,
+        held,
+    );
+    (canvas_width, canvas_height)
 }
 
 #[no_mangle]
@@ -1085,6 +1099,46 @@ mod tests {
         let layout = Layout::with_orientation(240, 320, KeypadOrientation::Landscape);
         assert_eq!(layout.canvas_size(), (canvas_width, canvas_height));
         assert_eq!(layout.guest_x(), (canvas_width - 240) as i32 / 2);
+    }
+
+    #[test]
+    fn compose_frame_keeps_the_full_portrait_canvas() {
+        // Regression: a portrait canvas is taller than the guest, and the
+        // composed frame must keep the dock area so the keypad is drawn and
+        // the presented size matches the buffer.
+        let (width, height) = (240u32, 320u32);
+        let pixels: Vec<u16> = (0..width * height).map(|i| (i % 0x7FFF) as u16).collect();
+        let mut frame = Vec::new();
+        let (canvas_width, canvas_height) = compose_frame(
+            &mut frame,
+            &pixels,
+            width,
+            height,
+            true,
+            KeypadOrientation::Portrait,
+            None,
+        );
+        assert_eq!(canvas_width, width);
+        assert!(canvas_height > height);
+        assert_eq!(frame.len(), canvas_width as usize * canvas_height as usize);
+        assert_eq!(
+            &frame[..width as usize * height as usize],
+            &pixels[..],
+            "guest pixels must be preserved"
+        );
+        let layout = Layout::with_orientation(width, height, KeypadOrientation::Portrait);
+        let ok = layout.button_rect(1, 1).unwrap();
+        let px = ok.x + ok.width / 2;
+        let py = ok.y + ok.height / 2;
+        assert_eq!(
+            layout.button_at(px, py).map(|button| button.key),
+            Some(zmaeeemu_core::virtual_keypad::KEY_CENTER)
+        );
+        assert_ne!(
+            frame[py as usize * canvas_width as usize + px as usize],
+            0,
+            "the keypad dock was not painted"
+        );
     }
 
     #[test]
