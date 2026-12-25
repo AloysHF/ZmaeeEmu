@@ -93,79 +93,6 @@ fn arm_condition_met(condition: u8, cpsr: u32) -> bool {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::consts::APPLET_ENTRY_OFF;
-
-    #[test]
-    fn clz_counts_zero_and_nonzero_values_and_preserves_flags() {
-        let mut cpu = ArmCpu::new();
-        let mut mem = GuestMem::new(&[], &[], 0);
-        for (condition, input, expected) in [
-            (0xe, 0, 32),
-            (0xe, 0x10000, 15),
-            (0xe, 0x80000000, 0),
-            (0, 1, 99),
-        ] {
-            cpu.set_pc(APPLET_ENTRY_OFF);
-            cpu.reg_set(2, input);
-            cpu.reg_set(3, 99);
-            let status = cpu.reg_get(reg::CPSR) & !(1 << 30);
-            cpu.reg_set(reg::CPSR, status);
-            mem.write_u32(APPLET_ENTRY_OFF, (condition << 28) | 0x016f_3f12)
-                .unwrap();
-            assert_eq!(cpu.step_once(&mut mem), StepOutcome::Running);
-            assert_eq!(cpu.reg_get(3), expected);
-            assert_eq!(cpu.reg_get(reg::CPSR), status);
-            assert_eq!(cpu.pc(), APPLET_ENTRY_OFF + 4);
-        }
-    }
-
-    #[test]
-    fn doubleword_transfers_store_and_reload_a_register_pair() {
-        let mut program = Vec::new();
-        program.extend_from_slice(&0xe1e0_20f8u32.to_le_bytes()); // strd r2, r3, [r0, #8]!
-        program.extend_from_slice(&0xe000_40d1u32.to_le_bytes()); // ldrd r4, r5, [r0], -r1
-        let mut mem = GuestMem::new(&[], &program, 0);
-        let mut cpu = ArmCpu::new();
-        cpu.set_pc(APPLET_ENTRY_OFF);
-        cpu.reg_set(0, 0x400);
-        cpu.reg_set(1, 8);
-        cpu.reg_set(2, 0x1234_5678);
-        cpu.reg_set(3, 0x9abc_def0);
-
-        assert_eq!(cpu.step_once(&mut mem), StepOutcome::Running);
-        assert_eq!(cpu.reg_get(0), 0x408);
-        assert_eq!(mem.read_u32(0x408), Ok(0x1234_5678));
-        assert_eq!(mem.read_u32(0x40c), Ok(0x9abc_def0));
-        assert_eq!(cpu.run(&mut mem, 1), (1, StepOutcome::Running));
-        assert_eq!(cpu.reg_get(0), 0x400);
-        assert_eq!(cpu.reg_get(4), 0x1234_5678);
-        assert_eq!(cpu.reg_get(5), 0x9abc_def0);
-    }
-
-    #[test]
-    fn conditional_doubleword_store_only_faults_when_executed() {
-        let instruction = 0x01c0_30f0u32; // strdeq with an invalid odd register pair.
-        let mut mem = GuestMem::new(&[], &instruction.to_le_bytes(), 0);
-        let mut cpu = ArmCpu::new();
-        cpu.set_pc(APPLET_ENTRY_OFF);
-        cpu.reg_set(0, 0x400);
-        assert_eq!(cpu.step_once(&mut mem), StepOutcome::Running);
-        assert_eq!(cpu.pc(), APPLET_ENTRY_OFF + 4);
-
-        cpu.set_pc(APPLET_ENTRY_OFF);
-        cpu.reg_set(reg::CPSR, cpu.reg_get(reg::CPSR) | (1 << 30));
-        assert_eq!(
-            cpu.step_once(&mut mem),
-            StepOutcome::Faulted(APPLET_ENTRY_OFF)
-        );
-        assert_eq!(cpu.pc(), APPLET_ENTRY_OFF);
-        assert_eq!(mem.read_u32(0x400), Ok(0));
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepOutcome {
     Running,
@@ -554,5 +481,78 @@ impl ArmCpu {
 impl Default for ArmCpu {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::consts::APPLET_ENTRY_OFF;
+
+    #[test]
+    fn clz_counts_zero_and_nonzero_values_and_preserves_flags() {
+        let mut cpu = ArmCpu::new();
+        let mut mem = GuestMem::new(&[], &[], 0);
+        for (condition, input, expected) in [
+            (0xe, 0, 32),
+            (0xe, 0x10000, 15),
+            (0xe, 0x80000000, 0),
+            (0, 1, 99),
+        ] {
+            cpu.set_pc(APPLET_ENTRY_OFF);
+            cpu.reg_set(2, input);
+            cpu.reg_set(3, 99);
+            let status = cpu.reg_get(reg::CPSR) & !(1 << 30);
+            cpu.reg_set(reg::CPSR, status);
+            mem.write_u32(APPLET_ENTRY_OFF, (condition << 28) | 0x016f_3f12)
+                .unwrap();
+            assert_eq!(cpu.step_once(&mut mem), StepOutcome::Running);
+            assert_eq!(cpu.reg_get(3), expected);
+            assert_eq!(cpu.reg_get(reg::CPSR), status);
+            assert_eq!(cpu.pc(), APPLET_ENTRY_OFF + 4);
+        }
+    }
+
+    #[test]
+    fn doubleword_transfers_store_and_reload_a_register_pair() {
+        let mut program = Vec::new();
+        program.extend_from_slice(&0xe1e0_20f8u32.to_le_bytes()); // strd r2, r3, [r0, #8]!
+        program.extend_from_slice(&0xe000_40d1u32.to_le_bytes()); // ldrd r4, r5, [r0], -r1
+        let mut mem = GuestMem::new(&[], &program, 0);
+        let mut cpu = ArmCpu::new();
+        cpu.set_pc(APPLET_ENTRY_OFF);
+        cpu.reg_set(0, 0x400);
+        cpu.reg_set(1, 8);
+        cpu.reg_set(2, 0x1234_5678);
+        cpu.reg_set(3, 0x9abc_def0);
+
+        assert_eq!(cpu.step_once(&mut mem), StepOutcome::Running);
+        assert_eq!(cpu.reg_get(0), 0x408);
+        assert_eq!(mem.read_u32(0x408), Ok(0x1234_5678));
+        assert_eq!(mem.read_u32(0x40c), Ok(0x9abc_def0));
+        assert_eq!(cpu.run(&mut mem, 1), (1, StepOutcome::Running));
+        assert_eq!(cpu.reg_get(0), 0x400);
+        assert_eq!(cpu.reg_get(4), 0x1234_5678);
+        assert_eq!(cpu.reg_get(5), 0x9abc_def0);
+    }
+
+    #[test]
+    fn conditional_doubleword_store_only_faults_when_executed() {
+        let instruction = 0x01c0_30f0u32; // strdeq with an invalid odd register pair.
+        let mut mem = GuestMem::new(&[], &instruction.to_le_bytes(), 0);
+        let mut cpu = ArmCpu::new();
+        cpu.set_pc(APPLET_ENTRY_OFF);
+        cpu.reg_set(0, 0x400);
+        assert_eq!(cpu.step_once(&mut mem), StepOutcome::Running);
+        assert_eq!(cpu.pc(), APPLET_ENTRY_OFF + 4);
+
+        cpu.set_pc(APPLET_ENTRY_OFF);
+        cpu.reg_set(reg::CPSR, cpu.reg_get(reg::CPSR) | (1 << 30));
+        assert_eq!(
+            cpu.step_once(&mut mem),
+            StepOutcome::Faulted(APPLET_ENTRY_OFF)
+        );
+        assert_eq!(cpu.pc(), APPLET_ENTRY_OFF);
+        assert_eq!(mem.read_u32(0x400), Ok(0));
     }
 }
