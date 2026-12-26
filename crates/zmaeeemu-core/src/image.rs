@@ -646,7 +646,13 @@ impl ImageStore {
         let mut ry = sy;
         let mut rw = sw;
         let mut rh = sh;
-        if rw <= 0 || rh <= 0 || rx < 0 || ry < 0 || rx + rw > w || ry + rh > h {
+        if rw <= 0
+            || rh <= 0
+            || rx < 0
+            || ry < 0
+            || rx.saturating_add(rw) > w
+            || ry.saturating_add(rh) > h
+        {
             rx = 0;
             ry = 0;
             rw = w;
@@ -717,17 +723,14 @@ fn decode_guest_pixels(
     if sx + sw > w || sy + sh > h {
         return None;
     }
-    let row_bytes = (w as usize) * (bpp as usize);
-    let mut crop = vec![0u8; (sw as usize) * (sh as usize) * (bpp as usize)];
-    for y in 0..sh as usize {
-        let mut row = vec![0u8; row_bytes];
-        mem.read(pixels + (sy + y as u32) * w * bpp, &mut row)
-            .ok()?;
-        let src =
-            &row[(sx as usize) * (bpp as usize)..(sx as usize + sw as usize) * (bpp as usize)];
-        let dst =
-            &mut crop[y * (sw as usize) * (bpp as usize)..(y + 1) * (sw as usize) * (bpp as usize)];
-        dst.copy_from_slice(src);
+    if !mem.contains(pixels, w.checked_mul(h)?.checked_mul(bpp)?) {
+        return None;
+    }
+    let pitch = (sw * bpp) as usize;
+    let mut crop = vec![0; pitch * sh as usize];
+    for (y, row) in crop.chunks_exact_mut(pitch).enumerate() {
+        let offset = ((sy + y as u32) * w + sx) * bpp;
+        mem.read(pixels + offset, row).ok()?;
     }
     let pal_data = if fmt == 0 && pal != 0 && pal_size >= 2 {
         mem.read_bytes(pal, pal_size as usize).unwrap_or_default()
@@ -766,7 +769,10 @@ fn decode_raw(
         let (r, g, b, a) = match fmt {
             0 => {
                 let idx = data[i] as usize;
-                if pal_data.is_empty() {
+                // Indexed images use the palette index itself as the colour key.
+                if key == Some(idx as u32) {
+                    (0, 0, 0, 0)
+                } else if pal_data.is_empty() {
                     (0, 0, 0, 255)
                 } else if pal_size >= 1024 && pal_data.len() >= (idx + 1) * 4 {
                     let v = u32::from_le_bytes([

@@ -105,6 +105,7 @@ pub const DISPLAY_OBJ: u32 = SHIM_OBJ_BASE + 0x0C00;
 pub const DLL_OBJ: u32 = SHIM_OBJ_BASE + 0x1000;
 pub const G_BITMAP_ADDR: u32 = SHIM_OBJ_BASE + 0x1100;
 pub const SETTING_OBJ: u32 = SHIM_OBJ_BASE + 0x1200;
+pub const ZIP_OBJ: u32 = SHIM_OBJ_BASE + 0x1400;
 pub const G_MEDIA_ADDR: u32 = SHIM_OBJ_BASE + 0x1300;
 
 /// Raster limits.

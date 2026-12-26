@@ -243,7 +243,7 @@ impl ZmaeeMachine {
         self.fill_vtable(SETTING_VT_ADDR, 0x38);
         self.fill_vtable(MEDIA_VT_ADDR, 0x64);
         self.fill_vtable(UTIL_VT_ADDR, 0x1C);
-        self.fill_vtable(ZIP_VT_ADDR, 0x14);
+        self.fill_vtable(ZIP_VT_ADDR, plat::zip::TABLE_SIZE);
         self.fill_vtable(NETMGR_VT_ADDR, 0x20);
         self.fill_vtable(TAPI_VT_ADDR, 0x20);
         self.fill_vtable(DLL_OBJ_VT_ADDR, plat::extension::TABLE_SIZE);
@@ -262,6 +262,7 @@ impl ZmaeeMachine {
             (DLL_OBJ, DLL_OBJ_VT_ADDR),
             (SETTING_OBJ, SETTING_VT_ADDR),
             (G_MEDIA_ADDR, MEDIA_VT_ADDR),
+            (ZIP_OBJ, ZIP_VT_ADDR),
         ] {
             let _ = self.mem.write_u32(obj, vt);
         }
@@ -621,6 +622,18 @@ impl ZmaeeMachine {
         if (SURF_VT_ADDR..SURF_VT_ADDR + 0x54).contains(&slot) {
             return self.surf_service(slot - SURF_VT_ADDR);
         }
+        // The archive service is a shared guest interface. Unsupported
+        // operations are recorded and return an error without touching data.
+        if (ZIP_VT_ADDR..ZIP_VT_ADDR + plat::zip::TABLE_SIZE).contains(&slot) {
+            return match slot - ZIP_VT_ADDR {
+                plat::zip::ADDREF => TrapResult::value(1),
+                plat::zip::RELEASE => TrapResult::value(0),
+                _ => {
+                    self.unknown_service(slot);
+                    TrapResult::value(u32::MAX)
+                }
+            };
+        }
         self.unknown_service(slot)
     }
 
@@ -691,6 +704,17 @@ impl ZmaeeMachine {
                     bytes.iter().position(|&b| b == ch)
                 };
                 TrapResult::value(index.map_or(0, |i| r0.wrapping_add(i as u32)))
+            }
+            root::STRNCAT => {
+                let bytes = self.cstr_bytes(r1);
+                let count = bytes.len().min(r2 as usize);
+                if let Some(end) = r0.checked_add(self.cstr_len(r0)) {
+                    if r0 != 0 && self.mem.contains(end, count as u32 + 1) {
+                        let _ = self.mem.write(end, &bytes[..count]);
+                        let _ = self.mem.write_u8(end + count as u32, 0);
+                    }
+                }
+                TrapResult::value(r0)
             }
             root::STRNCPY => {
                 if self.mem.contains(r0, r2) {
@@ -926,13 +950,14 @@ impl ZmaeeMachine {
             root::START_TIMER => TrapResult::value(self.start_rpt_timer(r0, r1, r2)),
             root::STOP_TIMER => TrapResult::value(self.stop_rpt_timer(r0)),
             root::CREATE_CBK => {
-                // Some runtimes install a display or a private allocator directly
+                // Some runtimes install services or a private allocator directly
                 // in the applet record. Preserve their own service pointers.
                 let ins = self.instance;
                 let context = self.mem.read_u32(ins + callback::CONTEXT).unwrap_or(0);
                 let direct = ins != 0
                     && (context == DISPLAY_OBJ
                         || context == G_SHELL_ADDR
+                        || context == G_FILEMGR_ADDR
                         || self.global_libraries.values().any(|lib| {
                             context == lib.object
                                 || self.mem.read_u32(ins + callback::UI_LIBRARY) == Ok(lib.object)
@@ -1463,6 +1488,7 @@ impl ZmaeeMachine {
                     0x0100_0009 => G_TAPI_ADDR,
                     0x0100_000B => SETTING_OBJ,
                     0x0100_000C => G_MEDIA_ADDR,
+                    0x0100_000F => ZIP_OBJ,
                     // A successful result must point to a usable vtable.
                     _ => 0,
                 };
@@ -1717,10 +1743,12 @@ impl ZmaeeMachine {
             }
             plat::display::LOCK_SCREEN | plat::display::UNLOCK_SCREEN => TrapResult::value(0),
             plat::display::SET_LAYER_POSITION => {
-                let idx = self.gfx.active_layer(&self.mem);
-                let p = slot_payload(DISPLAY_OBJ, idx);
-                let _ = self.mem.write_u32(p + 0x04, r1);
-                let _ = self.mem.write_u32(p + 0x08, r2);
+                if self.gfx.read_layer(&self.mem, r1).is_none() {
+                    return TrapResult::value((-4i32) as u32);
+                }
+                let p = slot_payload(DISPLAY_OBJ, r1);
+                let _ = self.mem.write_u32(p + plat::layer::X, r2);
+                let _ = self.mem.write_u32(p + plat::layer::Y, r3);
                 TrapResult::value(0)
             }
             plat::display::FILL_RECT => {
@@ -1816,8 +1844,8 @@ impl ZmaeeMachine {
                 let idx = self.gfx.active_layer(&self.mem);
                 log::debug!("SetTransColor(layer={idx} enable={r1:#x} color={r2:#08x})");
                 let p = slot_payload(DISPLAY_OBJ, idx);
-                let _ = self.mem.write_u32(p + 0x2C, r1);
-                let _ = self.mem.write_u32(p + 0x30, r2);
+                let _ = self.mem.write_u32(p + plat::layer::KEY_ENABLED, r1);
+                let _ = self.mem.write_u32(p + plat::layer::KEY_COLOR, r2);
                 TrapResult::value(0)
             }
             plat::display::SET_OPACITY | plat::display::REGISTER_CUSTOM_FONT => {
@@ -1840,10 +1868,21 @@ impl ZmaeeMachine {
                 TrapResult::value(ok as u32)
             }
             plat::display::BITBLT => {
-                // BitBlt(display, x, y, surface, rectPtr, mode, flags)
+                // A bitmap descriptor starts at the supplied address. An IBitmap
+                // object has a vtable and a reference count before the descriptor.
                 let rect_ptr = self.arg(4);
                 let mode = self.arg(5);
                 let (x, y) = (r1 as i32, r2 as i32);
+                let (sx, sy, sw, sh) = self.read_rect(rect_ptr);
+                if let Some((w, h, pixels)) =
+                    self.images
+                        .bitmap_info_rgba(&self.mem, r3, sx, sy, sw, sh, self.arg(6) != 0)
+                {
+                    let (dw, dh) = crate::gfx::transformed_size(w, h, mode);
+                    self.gfx
+                        .blit_rgba_scaled(&mut self.mem, x, y, dw, dh, &pixels, w, h, mode);
+                    return TrapResult::value(1);
+                }
                 if self.draw_object(r3, x, y, rect_ptr, 0, 0, mode) {
                     return TrapResult::value(1);
                 }
@@ -1856,6 +1895,18 @@ impl ZmaeeMachine {
                 };
                 let ok = self.gfx.blit_surface(&mut self.mem, r3, x, y, clip);
                 TrapResult::value(ok as u32)
+            }
+            plat::display::FLATTEN => {
+                if !(1..=16).contains(&r1) || r2 == 0 || !self.mem.contains(r2, r1 * 4) {
+                    return TrapResult::value((-4i32) as u32);
+                }
+                let mut layers = [0; 16];
+                let selected = &mut layers[..r1 as usize];
+                for (i, layer) in selected.iter_mut().enumerate() {
+                    *layer = self.mem.read_u32(r2 + i as u32 * 4).unwrap_or(u32::MAX);
+                }
+                self.gfx.flatten(&mut self.mem, selected);
+                TrapResult::value(0)
             }
             plat::display::STRETCH_BLT => {
                 // StretchBlt(display, dstRect*, bitmapInfo*, srcRect*, mask)
@@ -2459,6 +2510,143 @@ mod tests {
     }
 
     #[test]
+    fn bounded_append_builds_a_path_without_overwriting_the_next_field() {
+        let mut m = test_machine();
+        m.mem.write(HEAP_BASE, b"dir/\0....!").unwrap();
+        m.mem.write(HEAP_BASE + 32, b"file.dat\0").unwrap();
+        m.set_reg(0, HEAP_BASE);
+        m.set_reg(1, HEAP_BASE + 32);
+        m.set_reg(2, 4);
+        assert_eq!(m.root_service(root::STRNCAT).r0, HEAP_BASE);
+        assert_eq!(m.mem.read_bytes(HEAP_BASE, 10).unwrap(), b"dir/file\0!");
+    }
+
+    #[test]
+    fn archive_interface_has_a_live_vtable_and_reports_unsupported_operations() {
+        let mut m = test_machine();
+        m.set_reg(1, 0x0100_000f);
+        m.set_reg(2, SIZE_SLOT);
+        assert_eq!(m.shell_service(plat::shell::CREATE_INSTANCE).r0, 0);
+        let obj = m.mem.read_u32(SIZE_SLOT).unwrap();
+        assert_eq!(m.mem.read_u32(obj), Ok(ZIP_VT_ADDR));
+        let release = ZIP_VT_ADDR + plat::zip::RELEASE;
+        assert_eq!(m.mem.read_u32(release), Ok(plat::trap(release)));
+        m.set_reg(0, obj);
+        assert_eq!(m.service(release).r0, 0);
+        assert!(m.unknown_slots.is_empty());
+        assert_eq!(m.service(ZIP_VT_ADDR + 8).r0, u32::MAX);
+        assert_eq!(m.unknown_slots, [(ZIP_VT_ADDR + 8, 1)]);
+    }
+
+    #[test]
+    fn indexed_blit_applies_transparency_to_indices_before_palette_lookup() {
+        let mut m = test_machine();
+        let info = HEAP_BASE;
+        let palette = info + 32;
+        let pixels = palette + 4;
+        for (i, value) in [2, 1, 0, 1, 1, palette, 4, pixels].into_iter().enumerate() {
+            m.mem.write_u32(info + i as u32 * 4, value).unwrap();
+        }
+        // Both entries map to red, but only index 1 is transparent.
+        m.mem.write_u32(palette, 0xf800_f800).unwrap();
+        m.mem.write(pixels, &[0, 1]).unwrap();
+        let dest = m.gfx.read_layer(&m.mem, 0).unwrap().buf;
+        let sp = STACK_TOP - STACK_REDZONE;
+        m.set_reg(reg::SP, sp);
+        m.set_reg(3, info);
+        for (mask, expected) in [(1, 0x001f_f800), (0, 0xf800_f800)] {
+            m.mem.write_u32(dest, 0x001f_001f).unwrap();
+            m.mem.write_u32(sp + 8, mask).unwrap();
+            assert_eq!(m.display_service(plat::display::BITBLT).r0, 1);
+            assert_eq!(m.mem.read_u32(dest), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn bitblt_rotates_a_cropped_rgb565_descriptor_in_both_directions() {
+        let mut m = test_machine();
+        let info = HEAP_BASE;
+        let pixels = info + 64;
+        let rect = info + 96;
+        let sp = STACK_TOP - STACK_REDZONE;
+        m.set_reg(reg::SP, sp);
+        for (i, v) in [3, 1, 1, u32::MAX, 0, 0, 0, pixels].into_iter().enumerate() {
+            m.mem.write_u32(info + i as u32 * 4, v).unwrap();
+        }
+        for (i, v) in [0x001f, 0xf800, 0x07e0].into_iter().enumerate() {
+            m.mem.write_u16(pixels + i as u32 * 2, v).unwrap();
+        }
+        for (i, v) in [1, 0, 2, 1].into_iter().enumerate() {
+            m.mem.write_u32(rect + i as u32 * 4, v).unwrap();
+        }
+        m.mem.write_u32(sp, rect).unwrap();
+        m.set_reg(3, info);
+        let dest = m.gfx.read_layer(&m.mem, 0).unwrap().buf;
+        for (mode, top, bottom) in [(5, 0xf800, 0x07e0), (7, 0x07e0, 0xf800)] {
+            m.mem.write_u32(sp + 4, mode).unwrap();
+            assert_eq!(m.display_service(plat::display::BITBLT).r0, 1);
+            assert_eq!(m.mem.read_u16(dest), Ok(top));
+            assert_eq!(m.mem.read_u16(dest + 240 * 2), Ok(bottom));
+        }
+    }
+
+    #[test]
+    fn flatten_composes_positioned_layers_in_order_without_presenting() {
+        let mut m = test_machine();
+        let rect = HEAP_BASE;
+        let ids = HEAP_BASE + 16;
+        m.mem.write_u32(rect + 8, 2).unwrap();
+        m.mem.write_u32(rect + 12, 1).unwrap();
+        for (id, fmt) in [(1, 1), (2, 3)] {
+            assert_eq!(m.gfx.create_layer(&mut m.mem, id, rect, fmt), 0);
+            m.mem.write_u32(ids + 4 * (id - 1), id).unwrap();
+            m.set_reg(1, id);
+            m.set_reg(2, 2);
+            m.set_reg(3, 1);
+            assert_eq!(m.display_service(plat::display::SET_LAYER_POSITION).r0, 0);
+        }
+        let first = m.gfx.read_layer(&m.mem, 1).unwrap().buf;
+        let second = m.gfx.read_layer(&m.mem, 2).unwrap().buf;
+        m.mem.write_u32(first, 0xf800_f800).unwrap();
+        m.mem.write_u32(second, 0xff00_ff00).unwrap();
+        m.mem.write_u32(second + 4, 0x0000_00ff).unwrap();
+        let previous = m.framebuffer()[242];
+        m.set_reg(1, 2);
+        m.set_reg(2, ids);
+        m.set_reg(3, 0);
+        assert_eq!(m.display_service(plat::display::FLATTEN).r0, 0);
+        assert_eq!(m.framebuffer()[242], previous);
+        m.gfx.update(&m.mem, (0, 0, 4, 2), &[0]);
+        assert_eq!(&m.framebuffer()[242..244], &[0x07e0, 0xf800]);
+    }
+
+    #[test]
+    fn layer_key_survives_reallocation_and_clip_is_local_to_each_layer() {
+        let mut m = test_machine();
+        let rect = HEAP_BASE;
+        m.mem.write_u32(rect + 8, 2).unwrap();
+        m.mem.write_u32(rect + 12, 1).unwrap();
+        assert_eq!(m.gfx.create_layer(&mut m.mem, 1, rect, 1), 0);
+        m.set_reg(1, 1);
+        m.display_service(plat::display::SET_ACTIVE_LAYER);
+        m.set_reg(2, 0xffff00ff);
+        m.display_service(plat::display::SET_TRANS_COLOR);
+        m.set_reg(1, 0);
+        m.set_reg(2, 0);
+        m.set_reg(3, 1);
+        m.set_reg(reg::SP, STACK_TOP - STACK_REDZONE);
+        m.mem.write_u32(STACK_TOP - STACK_REDZONE, 1).unwrap();
+        m.display_service(plat::display::SET_CLIP_RECT);
+        m.display_service(plat::display::FREE_ALL_LAYER);
+        m.gfx.fill_rect(&mut m.mem, 0, 0, 2, 1, 0x0000ff);
+        assert_eq!(m.gfx.create_layer(&mut m.mem, 1, rect, 1), 0);
+        let buf = m.gfx.read_layer(&m.mem, 1).unwrap().buf;
+        m.mem.write_u32(buf, 0xf81f_07e0).unwrap();
+        m.gfx.update(&m.mem, (0, 0, 2, 1), &[0, 1]);
+        assert_eq!(&m.framebuffer()[..2], &[0x07e0, 0x001f]);
+    }
+
+    #[test]
     fn bitmap_decode_writes_only_the_output_pointer() {
         let mut m = test_machine();
         let img = m.images.create_image(&mut m.mem);
@@ -2745,7 +2933,7 @@ mod tests {
     fn current_applet_returns_the_live_instance_with_guest_owned_fields() {
         let mut m = test_machine();
         m.instance = HEAP_BASE + 0x100;
-        for context in [DISPLAY_OBJ, G_SHELL_ADDR, HEAP_BASE + 64] {
+        for context in [DISPLAY_OBJ, G_SHELL_ADDR, G_FILEMGR_ADDR, HEAP_BASE + 64] {
             m.mem
                 .write_u32(m.instance + callback::CONTEXT, context)
                 .unwrap();
@@ -3013,7 +3201,7 @@ mod tests {
     #[test]
     fn unavailable_classes_return_an_error_and_clear_the_output_pointer() {
         let mut m = test_machine();
-        for class in [0x0100_000f, 0x0100_0013] {
+        for class in [0x0100_0013, 0x0100_0016] {
             m.mem.write_u32(HEAP_BASE, 0x1234).unwrap();
             m.set_reg(1, class);
             m.set_reg(2, HEAP_BASE);

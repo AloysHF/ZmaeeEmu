@@ -66,6 +66,7 @@ pub mod root {
     pub const STRNCMP: u32 = 0x084;
     pub const STR_CTOR: u32 = 0x088;
     pub const STRCHR: u32 = 0x090;
+    pub const STRNCAT: u32 = 0x094;
     pub const STRNCPY: u32 = 0x098;
     pub const STRPBRK: u32 = 0x0A4;
     pub const STR_FIND: u32 = 0x0A8;
@@ -120,6 +121,19 @@ pub mod shell {
     pub const GET_APP_DIR: u32 = 0x80;
 }
 
+pub mod zip {
+    pub const TABLE_SIZE: u32 = 0x14;
+    pub const ADDREF: u32 = 0;
+    pub const RELEASE: u32 = 4;
+}
+
+pub mod layer {
+    pub const X: u32 = 4;
+    pub const Y: u32 = 8;
+    pub const KEY_ENABLED: u32 = 0x2c;
+    pub const KEY_COLOR: u32 = 0x30;
+}
+
 pub mod display {
     pub const ADDREF: u32 = 0x00;
     pub const RELEASE: u32 = 0x04;
@@ -162,6 +176,7 @@ pub mod display {
     pub const LOAD_BITMAP: u32 = 0xA4;
     pub const CREATE_IMAGE: u32 = 0xA8;
     pub const BITBLT: u32 = 0xAC;
+    pub const FLATTEN: u32 = 0xb0;
     pub const STRETCH_BLT: u32 = 0xB4;
     pub const GET_DM_LAYER_HDLR: u32 = 0xC0;
     pub const RELEVANCE_LAYER: u32 = 0xC4;
@@ -224,6 +239,7 @@ pub fn slot_name(slot: u32) -> String {
         (root::STRNCMP, "root.strncmp"),
         (root::STR_CTOR, "root.str_ctor"),
         (root::STRCHR, "root.strchr"),
+        (root::STRNCAT, "root.strncat"),
         (root::STRNCPY, "root.strncpy"),
         (root::STRPBRK, "root.strpbrk"),
         (root::STR_FIND, "root.str_find"),
@@ -379,6 +395,12 @@ pub fn slot_name(slot: u32) -> String {
             ][..],
         ),
         (
+            ZIP_VT_ADDR,
+            zip::TABLE_SIZE,
+            "zip",
+            &["AddRef", "Release", "x08", "x0C", "x10"][..],
+        ),
+        (
             BITMAP_VT_ADDR,
             0x1C,
             "bitmap",
@@ -428,6 +450,7 @@ pub const ROOT_SLOTS: &[u32] = &[
     root::STRNCMP,
     root::STR_CTOR,
     root::STRCHR,
+    root::STRNCAT,
     root::STRNCPY,
     root::STRPBRK,
     root::STR_FIND,

@@ -169,7 +169,8 @@ passing.
 
 - **Root table** (`zmaeeemu_core::plat::root`) — memory (`malloc`, `free`,
   `memcmp`, `memcpy`, `memmove`, `memset`), string helpers (`str_assign`,
-  `strcmp`, `str_ctor`/`strcpy`, `strlen`, `strchr`, `strpbrk`, `strstr`,
+  `strcmp`, `strncmp`, `str_ctor`/`strcpy`, `strncpy`, `strncat`, `strlen`,
+  `strchr`, `strpbrk`, `strstr`,
   `wcslen`) with support for both platform string objects and raw C strings,
   UTF-8↔UCS-2 conversion honouring source/limit lengths, `sprintf` over the
   guest argument-record layout, `atoi`/`atof`, floating-point math, RNG,
@@ -179,12 +180,14 @@ passing.
   display, TAPI, settings and media classes, device info, directory string
   queries, tick count, `GetApplet`, guest library loading, extended library
   stubs, shell timers and cancellation.
+  The archive class (`0x0100000F`) exposes a shared object with AddRef and
+  Release. Archive operations are unimplemented and report an error.
   Unsupported classes clear the output pointer and return an error.
 - **Display** — layer creation/extraction (`CreateLayer`, `CreateLayerExt`,
   `FreeLayer`, `GetLayerInfo`, `SetActiveLayer`, `SetLayerPosition`), `Update`
   and `UpdateEx`, clip rectangle and transparency colour, text measurement
   and drawing, font metrics, fills, lines, rectangles, pixels, `DrawImage` /
-  `DrawBitmap` / `DrawBitmapEx` / `DrawBitmapFrame`, `BitBlt`, `StretchBlt`,
+  `DrawBitmap` / `DrawBitmapEx` / `DrawBitmapFrame`, `BitBlt`, `Flatten`, `StretchBlt`,
   `DrawImageExt`, `CreateBitmap`, `LoadBitmap`, `CreateImage`, and `Refresh`.
 - **FileManager / IFile** — open, lookup/info, enumeration, mkdir, exists, drive queries
   and free-space queries through the guest filesystem; `IFile` exposes
@@ -209,7 +212,20 @@ with 16 slots; layers are created in the shared layer-pixel arena up to
 1024×1024 each. Format 1 stores RGB565 (2 bytes per pixel), other formats
 store ARGB8888 (4 bytes per pixel; a zero alpha byte is skipped). Layer 0 is
 the white base layer. Drawing targets the active layer and respects the clip
-rectangle and transparency colour.
+rectangle stored on that layer. Each layer slot retains its transparency
+key when an applet replaces its pixel buffer. `SetLayerPosition` moves the
+specified layer independently of the active drawing target.
+
+`BitBlt` accepts a 32-byte bitmap descriptor with a guest pixel pointer.
+The core reads the requested source rectangle before writing the destination,
+so a layer buffer can also serve as the source. Quarter turns and diagonal
+reflections exchange width and height. For an indexed bitmap the colour key
+selects a palette index, so two entries with identical RGB values can have
+different transparency.
+
+`Flatten` (display slot `0xB0`) composites a list of layers into the active
+guest buffer, respecting their positions, transparent pixels and colour keys.
+The guest can rotate, scale or copy the resulting buffer before presentation.
 
 `Update` composites layer indices 0–3 over a rectangle. `UpdateEx` reads up
 to four layer IDs from a guest array and paints them in guest order over the

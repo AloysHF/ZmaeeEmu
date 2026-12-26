@@ -7,10 +7,20 @@
 
 use crate::consts::*;
 use crate::mem::GuestMem;
+use crate::plat::layer;
 use serde::{Deserialize, Serialize};
 
 pub const LAYER_STRIDE: u32 = 52;
 pub const LAYER_PAYLOAD_OFF: u32 = 36;
+
+/// Quarter turns and diagonal reflections exchange the two axes.
+pub fn transformed_size(w: i32, h: i32, mode: u32) -> (i32, i32) {
+    if matches!(mode & 7, 2 | 4 | 5 | 7) {
+        (h, w)
+    } else {
+        (w, h)
+    }
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct LayerState {
@@ -28,6 +38,29 @@ pub struct LayerState {
     pub tcolor: u32,
 }
 
+impl LayerState {
+    fn visible_pixel(&self, mem: &GuestMem, x: i32, y: i32) -> Option<u32> {
+        let pos = (y as u32)
+            .checked_mul(self.w as u32)?
+            .checked_add(x as u32)?;
+        if self.fmt == 1 {
+            let pixel = mem
+                .read_u16(self.buf.checked_add(pos.checked_mul(2)?)?)
+                .ok()?;
+            if self.tenable != 0 && pixel == rgb888_to_565(self.tcolor) {
+                return None;
+            }
+            return Some(rgb565_to_888(pixel));
+        }
+        let pixel = mem
+            .read_u32(self.buf.checked_add(pos.checked_mul(4)?)?)
+            .ok()?;
+        let color = pixel & 0xff_ffff;
+        (pixel >> 24 != 0 && (self.tenable == 0 || color != self.tcolor & 0xff_ffff))
+            .then_some(color)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Gfx {
     pub width: u32,
@@ -36,6 +69,7 @@ pub struct Gfx {
     next_pixel: u32,
     pub pen: u32,
     pub font_size: u32,
+    /// Last requested clip. Drawing uses the clip stored on each guest layer.
     pub clip: (i32, i32, i32, i32),
     /// Composited RGB565 surface for presentation.
     pub present: Vec<u16>,
@@ -107,8 +141,8 @@ impl Gfx {
         }
         Some(LayerState {
             fmt,
-            x: mem.read_u32(p + 0x04).ok()? as i32,
-            y: mem.read_u32(p + 0x08).ok()? as i32,
+            x: mem.read_u32(p + layer::X).ok()? as i32,
+            y: mem.read_u32(p + layer::Y).ok()? as i32,
             w: mem.read_u32(p + 0x0C).ok()? as i32,
             h: mem.read_u32(p + 0x10).ok()? as i32,
             cx: mem.read_u32(p + 0x14).ok()? as i32,
@@ -116,8 +150,8 @@ impl Gfx {
             cw: mem.read_u32(p + 0x1C).ok()? as i32,
             ch: mem.read_u32(p + 0x20).ok()? as i32,
             buf,
-            tenable: mem.read_u32(p + 0x2C).ok()?,
-            tcolor: mem.read_u32(p + 0x30).ok()?,
+            tenable: mem.read_u32(p + layer::KEY_ENABLED).ok()?,
+            tcolor: mem.read_u32(p + layer::KEY_COLOR).ok()?,
         })
     }
 
@@ -174,7 +208,8 @@ impl Gfx {
         ] {
             pl[off..off + 4].copy_from_slice(&val.to_le_bytes());
         }
-        let _ = mem.write(p, &pl);
+        // The key belongs to the layer slot and survives pixel-buffer replacement.
+        let _ = mem.write(p, &pl[..layer::KEY_ENABLED as usize]);
         log::info!("CreateLayer(idx={idx} {w}x{h} fmt={fmt}) buf={buf:#X}");
         0
     }
@@ -188,7 +223,7 @@ impl Gfx {
         if mem.read_u32(p + 0x24).unwrap_or(0) == 0 {
             return -4;
         }
-        mem.zero(p, LAYER_STRIDE);
+        mem.zero(p, layer::KEY_ENABLED);
         let _ = mem.write_u8(DISPLAY_OBJ + idx + 20, 0);
         0
     }
@@ -196,8 +231,8 @@ impl Gfx {
     fn layer_bounds(&self, l: &LayerState) -> (i32, i32, i32, i32) {
         let lx = l.cx.max(0);
         let ly = l.cy.max(0);
-        let rx = (l.cx + l.cw).min(l.w);
-        let by = (l.cy + l.ch).min(l.h);
+        let rx = l.cx.saturating_add(l.cw).min(l.w);
+        let by = l.cy.saturating_add(l.ch).min(l.h);
         (lx, ly, rx.max(lx), by.max(ly))
     }
 
@@ -228,10 +263,10 @@ impl Gfx {
         }
         self.fill_count += 1;
         let (lx, ly, rx, by) = self.layer_bounds(&l);
-        let x0 = x.max(lx).max(self.clip.0);
-        let y0 = y.max(ly).max(self.clip.1);
-        let x1 = (x + w).min(rx).min(self.clip.0 + self.clip.2);
-        let y1 = (y + h).min(by).min(self.clip.1 + self.clip.3);
+        let x0 = x.max(lx);
+        let y0 = y.max(ly);
+        let x1 = x.saturating_add(w).min(rx);
+        let y1 = y.saturating_add(h).min(by);
         if x1 <= x0 || y1 <= y0 {
             return;
         }
@@ -501,17 +536,14 @@ impl Gfx {
         let Some(l) = self.read_layer(mem, idx) else {
             return;
         };
-        let (lx, ly, rx, by) = self.layer_bounds(&l);
-        let cx0 = lx.max(self.clip.0);
-        let cy0 = ly.max(self.clip.1);
-        let cx1 = rx.min(self.clip.0 + self.clip.2);
-        let cy1 = by.min(self.clip.1 + self.clip.3);
+        let (cx0, cy0, cx1, cy1) = self.layer_bounds(&l);
         if cx1 <= cx0 || cy1 <= cy0 {
             return;
         }
         let mode = mode & 7;
-        for oy in 0..dh {
-            for ox in 0..dw {
+        let (tw, th) = transformed_size(dw, dh, mode);
+        for oy in cy0.saturating_sub(dy).max(0)..dh.min(cy1.saturating_sub(dy)) {
+            for ox in cx0.saturating_sub(dx).max(0)..dw.min(cx1.saturating_sub(dx)) {
                 let (ux, uy) = match mode {
                     1 => (dw - 1 - ox, oy),
                     2 => (dh - 1 - oy, dw - 1 - ox),
@@ -519,19 +551,16 @@ impl Gfx {
                     4 => (oy, ox),
                     5 => (oy, dw - 1 - ox),
                     6 => (dw - 1 - ox, dh - 1 - oy),
-                    7 => (dh - 1 - oy, dw - 1 - ox),
+                    7 => (dh - 1 - oy, ox),
                     _ => (ox, oy),
                 };
-                let sx = ((ux as i64 * sw as i64) / dw as i64) as i32;
-                let sy = ((uy as i64 * sh as i64) / dh as i64) as i32;
+                let sx = ((ux as i64 * sw as i64) / tw as i64) as i32;
+                let sy = ((uy as i64 * sh as i64) / th as i64) as i32;
                 if sx < 0 || sy < 0 || sx >= sw || sy >= sh {
                     continue;
                 }
                 let tx = dx + ox;
                 let ty = dy + oy;
-                if tx < cx0 || ty < cy0 || tx >= cx1 || ty >= cy1 {
-                    continue;
-                }
                 let p = ((sy * sw + sx) * 4) as usize;
                 let a = rgba[p + 3];
                 if a == 0 {
@@ -560,6 +589,36 @@ impl Gfx {
             }
         }
         self.blit_count += 1;
+        self.dirty = true;
+    }
+
+    /// Composite the selected layers into guest memory before a later UpdateEx.
+    pub fn flatten(&mut self, mem: &mut GuestMem, layers: &[u32]) {
+        let active = self.active_layer(mem);
+        let Some(target) = self.read_layer(mem, active) else {
+            return;
+        };
+        for &idx in layers {
+            if idx == active {
+                continue;
+            }
+            let Some(src) = self.read_layer(mem, idx) else {
+                continue;
+            };
+            for y in 0..src.h.min(LAYER_MAX_H as i32) {
+                for x in 0..src.w.min(LAYER_MAX_W as i32) {
+                    if let Some(color) = src.visible_pixel(mem, x, y) {
+                        self.write_px(
+                            mem,
+                            &target,
+                            x.saturating_add(src.x),
+                            y.saturating_add(src.y),
+                            color,
+                        );
+                    }
+                }
+            }
+        }
         self.dirty = true;
     }
 
@@ -606,12 +665,6 @@ impl Gfx {
                 mem.read_u32(l.buf).unwrap_or(0)
             );
 
-            let trans_on = l.tenable != 0;
-            let tkey = if l.fmt == 1 {
-                rgb565_to_888(rgb888_to_565(l.tcolor))
-            } else {
-                l.tcolor & 0xFF_FFFF
-            };
             let before = writes;
             for y in 0..l.h.min(self.height as i32) {
                 for x in 0..l.w.min(self.width as i32) {
@@ -619,20 +672,9 @@ impl Gfx {
                     if px < left.max(0) || py < top.max(0) || px >= right || py >= bottom {
                         continue;
                     }
-                    let color = if l.fmt == 1 {
-                        let off = l.buf + ((y * l.w + x) as u32) * 2;
-                        mem.read_u16(off).map(rgb565_to_888).unwrap_or(0)
-                    } else {
-                        let off = l.buf + ((y * l.w + x) as u32) * 4;
-                        let v = mem.read_u32(off).unwrap_or(0);
-                        if v >> 24 == 0 {
-                            continue;
-                        }
-                        v & 0xFF_FFFF
-                    };
-                    if trans_on && color == tkey {
+                    let Some(color) = l.visible_pixel(mem, x, y) else {
                         continue;
-                    }
+                    };
                     self.present[(py as u32 * self.width + px as u32) as usize] =
                         rgb888_to_565(color);
                     writes += 1;
