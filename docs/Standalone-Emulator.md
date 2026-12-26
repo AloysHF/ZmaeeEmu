@@ -209,8 +209,8 @@ zmaee_disasm <APP> [--start 0x188] [--count 64]
 ```
 
 Disassembles `--count` ARM instructions starting at the guest address
-`--start`. Because guest addresses equal file offsets, `0x188` is the applet
-entry point.
+`--start`. The guest entry point is `0x188`. This tool only decodes ARM
+instructions, including when the supplied image targets MIPS16.
 
 ### `zmaee_headless`
 

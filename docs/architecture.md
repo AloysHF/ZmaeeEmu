@@ -1,9 +1,8 @@
 # Architecture
 
 ZmaeeEmu is a pure-Rust, high-level emulator for ZMAEE (掌盟互娱)
-feature-phone `.app` applets. Applets are not bytecode and are not relocated:
-the payload is position-dependent ARM/Thumb code whose absolute addresses
-equal their file offsets. The core maps the image, runs the guest CPU, and
+feature-phone `.app` applets. Most applets contain position-dependent ARM/Thumb
+code. Some use position-independent MIPS16 code. The core maps the image, runs the guest CPU, and
 reimplements the phone platform contract that the guest calls into — heap,
 strings, timers, callbacks, files, display layers, images and input. The
 desktop window, libretro core and EmulatorJS build are thin frontends over
@@ -19,6 +18,7 @@ crates/
 │       ├── format.rs        # .app header parsing/validation, screen selection
 │       ├── mem.rs           # Checked sparse guest memory regions
 │       ├── cpu.rs           # armv4t_emu wrapper, ARMv5TE completion, step loop
+│       ├── mips16.rs        # MIPS16 interpreter and guest relocation
 │       ├── consts.rs        # Memory map, object/vtable/pool addresses
 │       ├── plat.rs          # Vtable slot layouts, trap mapping, slot names
 │       ├── machine.rs       # Boot, dispatch, timers, input, frame loop
@@ -46,11 +46,9 @@ advance the machine and read the RGB565 presentation surface.
 
 ## `.app` container and guest mapping
 
-`format.rs` validates the fixed 392-byte (`0x188`) header and copies the
-header plus payload into the guest image. The image is mapped at guest base 0
-with the payload starting at `0x188`, so any guest address is the applet's
-file offset. The original header remains readable to the guest (for example
-the screen-size fields and applet metadata).
+`format.rs` normalizes the header to 392 bytes. The guest image starts at
+address zero with the payload at `0x188`. The loader checks the MIPS16 table
+signature and relocation bounds before patching any guest pointers.
 
 Screen size selection starts from the frontend override or a 240×320 default,
 clamps against the applet's declared `[min, max]` width/height, and caps both
@@ -69,6 +67,7 @@ returns an error instead of silently wrapping.
 | Guest heap | `0x200000` | `0x600000` | `root.malloc`/`malloc_screen` arena |
 | Shim | `0x800000` | `0x6B0000` | Root table, vtables, service data/objects, pools, layer pixels |
 | Trampoline | `0xEB0000` | `0x80000` | One trap address per shim slot (`TRAMP_BASE + slot - SHIM_BASE`) |
+| CBK record | `0x1000000` | `0x40000` | Callback state isolated from display and shell objects |
 | CBK heap | `0x1100000` | `0x100000` | Guest-managed allocator region for CBK users |
 | CBK stub | `0x1200000` | `0x1000` | ARM stub, allocator header, CBK file vtable/pool |
 | CBK scratch | `0x1201000` | `0x1000000` | Scratch space behind the CBK heap |
@@ -97,25 +96,43 @@ factory at the allocator's end-of-region word, and a small CBK file pool.
    inline module path (`c:\<applet stem>.app`, which applets copy and rewrite
    to build companion `.zmr` resource names) and the empty work-directory
    string.
-2. `boot()` sets `SP = STACK_TOP - 0x200`, `R0 = &SIZE_SLOT`,
-   `R1 = &API_SLOT`, `LR = trap(root.APPLET_REG_CALLBACK)` and `PC = 0x188`,
+2. For ARM, `boot()` sets `SP = STACK_TOP - 0x200`, `R0 = &SIZE_SLOT`,
+   `R1 = &API_SLOT`, `LR = trap(root.APPLET_REG_CALLBACK)` and the
+   [selected entry](Game-File-Formats.md#payload-mapping) in `PC`,
    then runs with a 20-million-instruction budget.
 3. The applet's entry stub records its instance size and populates the API
    vector (`handler` at `API_SLOT + 8`) and returns to the callback trap.
-   `APPLET_REG_CALLBACK` re-enters `0x188` with `LR` pointing at the event
+   `APPLET_REG_CALLBACK` re-enters the same stub with `LR` pointing at the event
    loop the applet registered through root `0x1184`, or at
    `root.ENTER_EVENT_LOOP`.
 4. The event-loop trap runs the three-stage handshake:
-   - stage 0 allocates the instance record (`size + 32` bytes) from the guest
+   - stage 0 allocates the instance record and its API table from the guest
      heap, copies the API words and the applet filename into it, then calls
-     `handler(this, APP_CMD_INIT=0, 0, context, context)`;
-   - stage 1 calls `handler(this, APP_CMD_RESUME=3, 0, 0, 0)`;
+     `handler(this, APP_CMD_INIT=0, 0, context)` for standalone applets
+   - stage 1 calls `handler(this, APP_CMD_RESUME=3, 0, 0)`
    - stage 2 yields back to the host.
 5. Each `run_frame(elapsed_ms)` (50 ms, 20 fps) commits instruction-derived
    time, increments the frame counter, dispatches due timers, delivers queued
    input events to the handler, then re-enters the guest event loop for one
    idle cycle with an 8-million-instruction budget. The frontend then reads
    the presentation surface.
+
+### Hosted components
+
+Some packages expose five methods and return zero immediately from the
+standalone handler. When all five pointers target guest code and the ARM
+or MIPS16 return stub matches, the machine calls the configuration method
+at API offset `+16` with a 100-byte callback table and a guest directory.
+It sends initialization, resume and input to the dispatch method at
+`+12`. Regular applets still receive events through `+8`.
+
+The component host supplies display and UI callbacks. It reads the
+compiled window layout from guest memory, renders labels and soft keys
+and calls guest code to measure and paint custom list rows. The guest
+forwards key masks to the UI service for focus changes and popup menus.
+Layout, colours and input handling are approximate. Only the initial
+window is supported. Additional dialogs and unsupported services are
+recorded as diagnostics. No account, network or billing session is created.
 
 ## CPU and callbacks
 
@@ -125,21 +142,41 @@ doubleword transfers), forwarding the remaining instruction stream to the
 crate. Malformed or unsupported encodings become a fault instead of an
 unreachable state, and an instructions budget bounds runaway guest code.
 
-Guest calls use the platform convention: `R0 = this`, `R1 = event/arg1`,
+`mips16.rs` handles a subset of little-endian MIPS16, including extended
+immediates, compact registers and delayed register jumps. Boot and callbacks
+use the same service dispatcher with arguments in `a0–a3`, stack arguments
+starting at `sp + 16`, results in `v0/v1` and the return address in `ra`.
+Unsupported instructions log the opcode and fault the call.
+
+ARM shell slot `0x58` takes a filename, a method table size in bytes and
+an output pointer. The loader runs the guest registration code in a
+separate CPU for up to 4,096 instructions. It validates the object size
+and exported addresses, runs the initializer at table offset `0x08`
+when present and restores the caller's registers. The machine caches
+the initialized object for subsequent requests of the same size.
+
+The shell can register a guest MIPS16 global library through slots `0x68`
+(query) and `0x6C` (load). The guest filesystem supplies a container, which
+is relocated into the guest heap. A separate register bank runs its entry
+for up to 4,096 instructions to obtain an object size and method table.
+The machine caches the guest object after validating its methods. No native
+host loader is involved.
+
+ARM guest calls use the platform convention: `R0 = this`, `R1 = event/arg1`,
 `R2/R3 = args`, `R4 = this`; the event loop enters ARM or Thumb according to
 the target address and returns to a stop sentinel. `call_guest` saves the
 caller's SP/CPSR, sets `LR = STOP_ADDRESS`, runs until the sentinel with the
 given budget, then restores SP and CPSR even after a fault so one failed
-callbacks cannot corrupt the next event. A call that does not reach the
+callback cannot corrupt the next event. A call that does not reach the
 sentinel increments the guest-call failure count and is logged.
 
 The stop sentinel is `0x000FF000` inside the blob region. Guest execution
 also stops if the PC is below the payload entry (`< 0x188`, inside the header)
 or outside mapped memory; both leave a stop reason for diagnostics.
 
-Budgets: boot 20M instructions; startup/timer callbacks 24M; input callbacks
-64M (a scene change may synchronously decode several images); each idle
-event-loop re-entry 8M. Service traps cost 32 cycles. The guest clock is
+Boot has a 20M instruction budget. Startup and root timer callbacks have
+24M. Input and shell timer callbacks have 64M because a scene change can
+synchronously decode several images. Each idle event-loop re-entry has 8M. Service traps cost 32 cycles. The guest clock is
 `tick_ms + frame_cycles / 10_000`: frame elapsed time plus one millisecond per
 10,000 executed instructions (10 MIPS), so busy-waiting applets observe time
 passing.
@@ -150,24 +187,27 @@ passing.
 
 - **Root table** (`zmaeeemu_core::plat::root`) — memory (`malloc`, `free`,
   `memcmp`, `memcpy`, `memmove`, `memset`), string helpers (`str_assign`,
-  `strcmp`, `str_ctor`/`strcpy`, `strlen`, `strchr`, `strpbrk`, `strstr`,
+  `strcmp`, `strncmp`, `str_ctor`/`strcpy`, `strncpy`, `strncat`, `strlen`,
+  `strchr`, `strpbrk`, `strstr`,
   `wcslen`) with support for both platform string objects and raw C strings,
-  UTF-8↔UCS-2 conversion honouring source/limit lengths, `sprintf` over the
-  guest argument-record layout, `atoi`/`atof`, floating-point math, RNG,
+  UTF-8↔UCS-2 conversion honouring source/limit lengths, `sprintf` over counted
+  ARM argument records or a MIPS O32 word list with aligned doubles, `atoi`/`atof`, floating-point math, RNG,
   repeating timers, callback record lookup (`0x154`), event-loop registration
   (`0x1184`) and the event-loop callback itself (`0x118C`/`0x1180`).
 - **Shell** — add/release, `CreateInstance` for file manager, network,
   display, TAPI, settings and media classes, device info, directory string
-  queries, tick count, `GetApplet`, DLL load/unload (returns a trap-backed
-  guest object), extended library loading, shell timers and cancellation.
+  queries, tick count, `GetApplet`, guest library loading, extended library
+  stubs, shell timers and cancellation.
+  The archive class (`0x0100000F`) exposes a shared object with AddRef and
+  Release. Archive operations are unimplemented and report an error.
   Unsupported classes clear the output pointer and return an error.
 - **Display** — layer creation/extraction (`CreateLayer`, `CreateLayerExt`,
   `FreeLayer`, `GetLayerInfo`, `SetActiveLayer`, `SetLayerPosition`), `Update`
   and `UpdateEx`, clip rectangle and transparency colour, text measurement
   and drawing, font metrics, fills, lines, rectangles, pixels, `DrawImage` /
-  `DrawBitmap` / `DrawBitmapEx` / `DrawBitmapFrame`, `BitBlt`, `StretchBlt`,
+  `DrawBitmap` / `DrawBitmapEx` / `DrawBitmapFrame`, `BitBlt`, `Flatten`, `StretchBlt`,
   `DrawImageExt`, `CreateBitmap`, `LoadBitmap`, `CreateImage`, and `Refresh`.
-- **FileManager / IFile** — open, lookup/info, mkdir, exists, drive queries
+- **FileManager / IFile** — open, lookup/info, enumeration, mkdir, exists, drive queries
   and free-space queries through the guest filesystem; `IFile` exposes
   add/release, read, write, seek and tell with independent handle cursors.
 - **IImage / IBitmap / Surface** — `IImage.SetData` accepts a resource name or
@@ -190,7 +230,20 @@ with 16 slots; layers are created in the shared layer-pixel arena up to
 1024×1024 each. Format 1 stores RGB565 (2 bytes per pixel), other formats
 store ARGB8888 (4 bytes per pixel; a zero alpha byte is skipped). Layer 0 is
 the white base layer. Drawing targets the active layer and respects the clip
-rectangle and transparency colour.
+rectangle stored on that layer. Each layer slot retains its transparency
+key when an applet replaces its pixel buffer. `SetLayerPosition` moves the
+specified layer independently of the active drawing target.
+
+`BitBlt` accepts a 32-byte bitmap descriptor with a guest pixel pointer.
+The core reads the requested source rectangle before writing the destination,
+so a layer buffer can also serve as the source. Quarter turns and diagonal
+reflections exchange width and height. For an indexed bitmap the colour key
+selects a palette index, so two entries with identical RGB values can have
+different transparency.
+
+`Flatten` (display slot `0xB0`) composites a list of layers into the active
+guest buffer, respecting their positions, transparent pixels and colour keys.
+The guest can rotate, scale or copy the resulting buffer before presentation.
 
 `Update` composites layer indices 0–3 over a rectangle. `UpdateEx` reads up
 to four layer IDs from a guest array and paints them in guest order over the
@@ -233,6 +286,11 @@ format-specific transparency-key lookup and returns RGBA; `Decode` fills an
   and `..` components are rejected; symlinks in the save path are refused.
 - A leading-dot literal (for example `.txt`) expands with the applet file
   stem.
+- Directory enumeration snapshots immediate children of the requested
+  directory in the save overlay, applet directory and shared data directory.
+  It returns duplicate names once, preferring saves. Slots `0x24`, `0x28`
+  and `0x2C` start, advance and close the enumeration. An exhausted cursor
+  returns `0xFFFFFFFF`.
 - Writes always target the save directory, keyed by relative path. Writes to
   one open file propagate to other handles on the same save path.
 - Reads prefer an existing save file, then look in the applet directory, the
@@ -260,8 +318,11 @@ the guest raster; repeated identical samples emit nothing; key events queued
 on a frame are delivered before pointer events.
 
 Shell single-shot timers (one earliest due timer per frame tick) and up to
-eight repeating timers run on the same guest clock. Timer callbacks and input
-callbacks use the callback convention and budgets above.
+eight root timers run on the same guest clock. Root timers normally take
+`(delay, id, function)` and repeat. If the second argument points into
+applet or library code and the third is null or a heap data pointer,
+the timer fires once with its slot in R0 and user data in R1. The guest
+can re-arm it inside the callback.
 
 ## Frontends and tools
 

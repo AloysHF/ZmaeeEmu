@@ -14,6 +14,14 @@ use crate::image::{looks_like_image, ImageStore};
 use crate::mem::GuestMem;
 use crate::plat::{self, callback, root};
 
+mod hosted;
+
+struct GuestLibrary {
+    table_size: u32,
+    object: u32,
+    code: std::ops::Range<u32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputEvent {
     KeyDown(u32),
@@ -39,6 +47,7 @@ struct RptTimer {
     used: bool,
     id: u32,
     cb: u32,
+    data: u32,
     interval_ms: u64,
     next_ms: u64,
 }
@@ -106,7 +115,9 @@ impl Default for BootOptions {
 pub struct ZmaeeMachine {
     pub app: AppPackage,
     pub mem: GuestMem,
+    /// ARM/Thumb register state. MIPS16 applets use a separate register bank.
     pub cpu: ArmCpu,
+    mips: Option<crate::mips16::Mips16>,
     pub gfx: Gfx,
     pub fs: GuestFs,
     pub screen: (u32, u32),
@@ -126,9 +137,13 @@ pub struct ZmaeeMachine {
 
     heap: crate::heap::Heap,
     cbk: crate::cbk::CbkFiles,
+    directory_entries: VecDeque<PathBuf>,
+    loading_library: bool,
+    global_libraries: BTreeMap<String, GuestLibrary>,
     images: ImageStore,
     instance: u32,
     handler: u32,
+    hosted: Option<hosted::Host>,
     registered_loop: u32,
     stage: u8,
     shell_timers: Vec<ShellTimer>,
@@ -160,12 +175,15 @@ impl ZmaeeMachine {
                 .join(format!("{:08x}", app.applet_id))
         });
         let fs = GuestFs::new(app.app_dir(), save_dir);
-        let mem = GuestMem::new(&app.header, &app.payload, HEAP_SIZE);
+        let mut mem = GuestMem::new(&app.header, &app.payload, HEAP_SIZE);
+        let mips =
+            crate::mips16::relocate(&app.payload, app.got_offset(), APPLET_ENTRY_OFF, &mut mem);
         let gfx = Gfx::new(screen.0, screen.1);
         let mut m = Self {
             app,
             mem,
             cpu: ArmCpu::new(),
+            mips,
             gfx,
             fs,
             screen,
@@ -180,9 +198,13 @@ impl ZmaeeMachine {
             slot_counts: BTreeMap::new(),
             heap: crate::heap::Heap::new(),
             cbk: crate::cbk::CbkFiles::new(),
+            directory_entries: VecDeque::new(),
+            loading_library: false,
+            global_libraries: BTreeMap::new(),
             images: ImageStore::new(),
             instance: 0,
             handler: 0,
+            hosted: None,
             registered_loop: 0,
             stage: 0,
             shell_timers: Vec::new(),
@@ -191,6 +213,7 @@ impl ZmaeeMachine {
                     used: false,
                     id: 0,
                     cb: 0,
+                    data: 0,
                     interval_ms: 0,
                     next_ms: 0,
                 };
@@ -224,7 +247,7 @@ impl ZmaeeMachine {
         self.fill_vtable(SETTING_VT_ADDR, 0x38);
         self.fill_vtable(MEDIA_VT_ADDR, 0x64);
         self.fill_vtable(UTIL_VT_ADDR, 0x1C);
-        self.fill_vtable(ZIP_VT_ADDR, 0x14);
+        self.fill_vtable(ZIP_VT_ADDR, plat::zip::TABLE_SIZE);
         self.fill_vtable(NETMGR_VT_ADDR, 0x20);
         self.fill_vtable(TAPI_VT_ADDR, 0x20);
         self.fill_vtable(DLL_OBJ_VT_ADDR, plat::extension::TABLE_SIZE);
@@ -243,6 +266,7 @@ impl ZmaeeMachine {
             (DLL_OBJ, DLL_OBJ_VT_ADDR),
             (SETTING_OBJ, SETTING_VT_ADDR),
             (G_MEDIA_ADDR, MEDIA_VT_ADDR),
+            (ZIP_OBJ, ZIP_VT_ADDR),
         ] {
             let _ = self.mem.write_u32(obj, vt);
         }
@@ -355,14 +379,14 @@ impl ZmaeeMachine {
             reg::LR,
             plat::trap(ROOT_TABLE_ADDR + root::APPLET_REG_CALLBACK),
         );
-        self.set_reg(reg::PC, APPLET_ENTRY_OFF);
+        self.set_reg(reg::PC, self.app.entry());
         self.run(20_000_000);
         self.booted = self.handler != 0;
         if !self.booted {
             return Err(format!(
                 "boot handshake did not produce a handler (stage={}, pc={:#x}, {})",
                 self.stage,
-                self.cpu.pc(),
+                self.get_reg(reg::PC),
                 self.stop_reason
             ));
         }
@@ -370,11 +394,19 @@ impl ZmaeeMachine {
     }
 
     fn set_reg(&mut self, r: u8, v: u32) {
-        self.cpu.reg_set(r, v);
+        if let Some(mips) = &mut self.mips {
+            mips.set(r, v)
+        } else {
+            self.cpu.reg_set(r, v)
+        }
     }
 
     fn get_reg(&self, r: u8) -> u32 {
-        self.cpu.reg_get(r)
+        if let Some(mips) = &self.mips {
+            mips.get(r)
+        } else {
+            self.cpu.reg_get(r)
+        }
     }
 
     /// Runs until the stop sentinel, a fault, or the instruction budget.
@@ -383,10 +415,10 @@ impl ZmaeeMachine {
         self.stop_reason.clear();
         loop {
             if executed >= budget {
-                self.stop_reason = format!("budget exhausted at {:#x}", self.cpu.pc());
+                self.stop_reason = format!("budget exhausted at {:#x}", self.get_reg(reg::PC));
                 break;
             }
-            let pc = self.cpu.pc();
+            let pc = self.get_reg(reg::PC);
             if pc == STOP_ADDRESS {
                 break;
             }
@@ -413,7 +445,12 @@ impl ZmaeeMachine {
                     self.get_reg(1)
                 );
             }
-            match self.cpu.step_once(&mut self.mem) {
+            let step = if let Some(mips) = &mut self.mips {
+                mips.step(&mut self.mem)
+            } else {
+                self.cpu.step_once(&mut self.mem)
+            };
+            match step {
                 crate::cpu::StepOutcome::Running => {
                     executed += 1;
                     self.frame_cycles += 1;
@@ -459,6 +496,11 @@ impl ZmaeeMachine {
         }
         if let Some(j) = res.jump {
             self.set_reg(reg::PC, j);
+            return false;
+        }
+        if let Some(mips) = &mut self.mips {
+            mips.set_result(res.r0, res.r1);
+            mips.set_pc(lr);
             return false;
         }
         self.set_reg(0, res.r0);
@@ -508,7 +550,8 @@ impl ZmaeeMachine {
             if data_ptr == p.wrapping_add(12) {
                 return data_ptr;
             }
-            if data_ptr != 0 && len < 4096 {
+            // A one-byte literal can resemble a pointer into the package header.
+            if data_ptr >= APPLET_ENTRY_OFF && len < 4096 {
                 if let Ok(first) = self.mem.read_u8(data_ptr) {
                     if first == 0 || (0x20..0x80).contains(&first) {
                         // A text buffer can masquerade as an object whose
@@ -547,12 +590,17 @@ impl ZmaeeMachine {
             3 => self.get_reg(3),
             _ => {
                 let sp = self.get_reg(reg::SP);
-                self.mem.read_u32(sp + (n - 4) * 4).unwrap_or(0)
+                // O32 reserves four stack words for the register arguments.
+                let index = if self.mips.is_some() { n } else { n - 4 };
+                self.mem.read_u32(sp.wrapping_add(index * 4)).unwrap_or(0)
             }
         }
     }
 
     fn service(&mut self, slot: u32) -> TrapResult {
+        if self.hosted.is_some() && (plat::host::BASE..plat::host::END).contains(&slot) {
+            return self.host_service(slot);
+        }
         // Root API table.
         if (ROOT_TABLE_ADDR..ROOT_TABLE_ADDR + 0x2000).contains(&slot) {
             let off = slot - ROOT_TABLE_ADDR;
@@ -580,6 +628,18 @@ impl ZmaeeMachine {
         }
         if (SURF_VT_ADDR..SURF_VT_ADDR + 0x54).contains(&slot) {
             return self.surf_service(slot - SURF_VT_ADDR);
+        }
+        // The archive service is a shared guest interface. Unsupported
+        // operations are recorded and return an error without touching data.
+        if (ZIP_VT_ADDR..ZIP_VT_ADDR + plat::zip::TABLE_SIZE).contains(&slot) {
+            return match slot - ZIP_VT_ADDR {
+                plat::zip::ADDREF => TrapResult::value(1),
+                plat::zip::RELEASE => TrapResult::value(0),
+                _ => {
+                    self.unknown_service(slot);
+                    TrapResult::value(u32::MAX)
+                }
+            };
         }
         self.unknown_service(slot)
     }
@@ -642,12 +702,51 @@ impl ZmaeeMachine {
                     std::cmp::Ordering::Greater => 1,
                 })
             }
-            root::STRCMP => {
+            root::FIND_CHAR => {
+                let bytes = self.cstr_bytes(r0);
+                let ch = r1 as u8;
+                let index = if ch == 0 {
+                    Some(bytes.len())
+                } else {
+                    bytes.iter().position(|&b| b == ch)
+                };
+                TrapResult::value(index.map_or(0, |i| r0.wrapping_add(i as u32)))
+            }
+            root::STRNCAT => {
+                let bytes = self.cstr_bytes(r1);
+                let count = bytes.len().min(r2 as usize);
+                if let Some(end) = r0.checked_add(self.cstr_len(r0)) {
+                    if r0 != 0 && self.mem.contains(end, count as u32 + 1) {
+                        let _ = self.mem.write(end, &bytes[..count]);
+                        let _ = self.mem.write_u8(end + count as u32, 0);
+                    }
+                }
+                TrapResult::value(r0)
+            }
+            root::STRNCPY => {
+                if self.mem.contains(r0, r2) {
+                    let mut bytes = vec![0; r2 as usize];
+                    for (i, byte) in bytes.iter_mut().enumerate() {
+                        *byte = self.mem.read_u8(r1.wrapping_add(i as u32)).unwrap_or(0);
+                        if *byte == 0 {
+                            break;
+                        }
+                    }
+                    let _ = self.mem.write(r0, &bytes);
+                }
+                TrapResult::value(r0)
+            }
+            root::STRCMP | root::STRNCMP => {
                 let pa = self.resolve_str_ptr(r0);
                 let pb = self.resolve_str_ptr(r1);
                 let a = self.cstr_bytes(pa);
                 let b = self.cstr_bytes(pb);
-                let cmp = a.cmp(&b);
+                let count = if off == root::STRNCMP {
+                    r2 as usize
+                } else {
+                    usize::MAX
+                };
+                let cmp = a.iter().take(count).cmp(b.iter().take(count));
                 TrapResult::value(match cmp {
                     std::cmp::Ordering::Less => 0xFFFF_FFFF,
                     std::cmp::Ordering::Equal => 0,
@@ -732,13 +831,39 @@ impl ZmaeeMachine {
             root::X12C | root::X130 | root::X140 | root::X16C | root::X3C => TrapResult::value(r0),
             root::STR_TO_NUM => {
                 let s = self.mem.read_cstr(r0, 128).unwrap_or_default();
-                let base = if r2 == 0 { 10 } else { r2 };
-                let v = if base == 16 {
-                    i64::from_str_radix(s.trim_start_matches("0x"), 16).unwrap_or(0)
-                } else {
-                    s.trim().parse::<i64>().unwrap_or(0)
+                // Parse the numeric prefix. A delimiter can immediately follow it.
+                let digits = s.trim_start_matches(|c: char| c.is_ascii_whitespace());
+                let unsigned = digits.strip_prefix(['+', '-']).unwrap_or(digits);
+                let hex = unsigned
+                    .strip_prefix("0x")
+                    .or_else(|| unsigned.strip_prefix("0X"));
+                let (base, start) = match (r2, hex) {
+                    (0 | 16, Some(rest)) if rest.starts_with(|c: char| c.is_ascii_hexdigit()) => {
+                        (16, rest)
+                    }
+                    (0, _) if unsigned.starts_with('0') => (8, unsigned),
+                    (2..=36, _) => (r2, unsigned),
+                    _ => (10, unsigned),
                 };
-                TrapResult::value(v as u32)
+                let n = start
+                    .bytes()
+                    .take_while(|b| char::from(*b).is_digit(base))
+                    .count();
+                let value = i64::from_str_radix(&start[..n], base).unwrap_or(i64::MAX);
+                let value = if digits.starts_with('-') {
+                    -value
+                } else {
+                    value
+                };
+                if r1 != 0 {
+                    let used = if n == 0 { 0 } else { s.len() - start.len() + n };
+                    let _ = self.mem.write_u32(r1, r0.wrapping_add(used as u32));
+                }
+                TrapResult::value(if n == 0 {
+                    0
+                } else {
+                    value.clamp(i32::MIN as i64, i32::MAX as i64) as u32
+                })
             }
             root::ATOF => {
                 let s = self.mem.read_cstr(r0, 128).unwrap_or_default();
@@ -748,20 +873,38 @@ impl ZmaeeMachine {
             }
             root::SPRINTF => {
                 let fmt = self.mem.read_cstr(r1, 512).unwrap_or_default();
-                // The guest passes a count followed by eight-byte argument slots.
+                // ARM passes a count followed by eight-byte argument slots.
                 let count = if r2 == 0 {
                     0
                 } else {
                     self.mem.read_u32(r2).unwrap_or(0)
                 };
-                let args = (0..count).map(|index| {
+                let mut args = (0..count).map(|index| {
                     let addr = r2
                         .wrapping_add(root::FORMAT_ARGS_COUNT_SIZE + index * root::FORMAT_ARG_SIZE);
                     let low = self.mem.read_u32(addr).unwrap_or(0);
                     let high = self.mem.read_u32(addr.wrapping_add(4)).unwrap_or(0);
                     (u64::from(high) << 32) | u64::from(low)
                 });
-                let out = self.format(&fmt, args);
+                // O32 passes a va_list of words, with doubles aligned to eight bytes.
+                let out = if self.mips.is_some() && r2 != 0 {
+                    let mut ptr = r2;
+                    self.format(&fmt, |kind| {
+                        if kind == 'f' {
+                            ptr = ptr.wrapping_add(7) & !7;
+                        }
+                        let lo = self.mem.read_u32(ptr).ok()?;
+                        ptr = ptr.wrapping_add(4);
+                        if kind != 'f' {
+                            return Some(u64::from(lo));
+                        }
+                        let hi = self.mem.read_u32(ptr).ok()?;
+                        ptr = ptr.wrapping_add(4);
+                        Some(u64::from(hi) << 32 | u64::from(lo))
+                    })
+                } else {
+                    self.format(&fmt, |_| args.next())
+                };
                 let _ = self.mem.write(r0, out.as_bytes());
                 let _ = self.mem.write_u8(r0 + out.len() as u32, 0);
                 TrapResult::value(out.len() as u32)
@@ -832,11 +975,19 @@ impl ZmaeeMachine {
             root::START_TIMER => TrapResult::value(self.start_rpt_timer(r0, r1, r2)),
             root::STOP_TIMER => TrapResult::value(self.stop_rpt_timer(r0)),
             root::CREATE_CBK => {
-                // Some runtimes install a display or a private allocator directly
+                // Some runtimes install services or a private allocator directly
                 // in the applet record. Preserve their own service pointers.
                 let ins = self.instance;
+                let context = self.mem.read_u32(ins + callback::CONTEXT).unwrap_or(0);
                 let direct = ins != 0
-                    && (self.mem.read_u32(ins + callback::CONTEXT) == Ok(DISPLAY_OBJ)
+                    && (context == DISPLAY_OBJ
+                        || context == G_SHELL_ADDR
+                        || context == G_FILEMGR_ADDR
+                        || self.global_libraries.values().any(|lib| {
+                            context == lib.object
+                                || self.mem.read_u32(ins + callback::UI_LIBRARY) == Ok(lib.object)
+                        })
+                        || (HEAP_BASE..HEAP_BASE + HEAP_SIZE).contains(&context)
                         || self.mem.read_u32(ins + callback::ALLOCATOR)
                             == Ok(ins + callback::INLINE_ARENA));
                 TrapResult::value(if direct { ins } else { CBK_OBJ })
@@ -857,7 +1008,7 @@ impl ZmaeeMachine {
                     plat::trap(ROOT_TABLE_ADDR + root::ENTER_EVENT_LOOP)
                 };
                 self.set_reg(reg::LR, target);
-                TrapResult::jump(APPLET_ENTRY_OFF)
+                TrapResult::jump(self.app.entry())
             }
             root::ENTER_EVENT_LOOP => self.enter_event_loop(),
             root::X68C => TrapResult::value(0),
@@ -874,20 +1025,26 @@ impl ZmaeeMachine {
                 self.stop_reason = "handshake handler is zero".into();
                 return TrapResult::stop();
             }
-            let size = if size == 0 || size > 0x40000 {
+            let size = if size == 0 || size > CBK_OBJ_SIZE {
                 0x2000
             } else {
                 size
             };
-            let blk = self.heap_alloc(size + 32);
+            let component = self.component_exports(handler);
+            let (exports, table_size) = if component.is_some() {
+                (plat::host::EXPORT_SIZE, 32)
+            } else {
+                (12, 16)
+            };
+            let blk = self.heap_alloc(size + table_size + 16);
             if blk == 0 {
                 return TrapResult::stop();
             }
-            for i in 0..3 {
+            for i in 0..exports / 4 {
                 let v = self.mem.read_u32(API_SLOT + i * 4).unwrap_or(0);
                 let _ = self.mem.write_u32(blk + i * 4, v);
             }
-            let instance = blk + 16;
+            let instance = blk + table_size;
             let _ = self.mem.write_u32(instance, blk);
             let fname = self
                 .app
@@ -895,15 +1052,20 @@ impl ZmaeeMachine {
                 .file_name()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
-            let _ = self.mem.write(instance + 4, fname.as_bytes());
-            let _ = self.mem.write_u8(instance + 4 + fname.len() as u32, 0);
+            let name_len = fname.len().min(size.saturating_sub(5) as usize).min(63);
+            let _ = self.mem.write(instance + 4, &fname.as_bytes()[..name_len]);
+            let _ = self.mem.write_u8(instance + 4 + name_len as u32, 0);
             self.instance = instance;
             self.handler = handler;
             self.stage = 1;
             log::info!("instance={instance:#x} size={size} handler={handler:#x}");
             // Event convention: r0=this, r1=evt, r2=x, r3=context, r4=this.
             // APP_CMD_INIT hands the applet a zeroed context block in r3.
-            self.call_guest(handler, instance, 0, 0, INIT_CTX, CALLBACK_BUDGET);
+            if let Some((configure, dispatch)) = component {
+                self.start_component(configure, dispatch);
+            } else {
+                self.call_guest(handler, instance, 0, 0, INIT_CTX, CALLBACK_BUDGET);
+            }
             // The guest returns to the loop trap.
             return TrapResult::jump(plat::trap(ROOT_TABLE_ADDR + root::ENTER_EVENT_LOOP));
         }
@@ -926,8 +1088,12 @@ impl ZmaeeMachine {
         self.set_reg(1, r1);
         self.set_reg(2, r2);
         self.set_reg(3, r3);
-        self.set_reg(4, r0);
-        self.cpu.set_interworked_target(target);
+        if let Some(mips) = &mut self.mips {
+            mips.set_pc(target)
+        } else {
+            self.set_reg(4, r0);
+            self.cpu.set_interworked_target(target)
+        }
         self.run(budget);
         // An aborted call may have a partial stack frame and a different ISA.
         self.set_reg(reg::CPSR, cpsr);
@@ -960,15 +1126,24 @@ impl ZmaeeMachine {
             log::warn!("Start_Timer: all 8 slots busy (id={id:#x})");
             return 0xFFFF_FFFF;
         };
-        // The two-argument form supplies a code address and re-arms itself.
-        let single = cb == 0
-            && id >= APPLET_ENTRY_OFF
-            && id - APPLET_ENTRY_OFF < self.app.payload.len() as u32;
+        // Some SDKs pass (delay, function, user data) and re-arm the timer.
+        // Preserve the periodic (delay, id, function) ABI when both look like code.
+        let executable = |pc: u32| {
+            (pc >= APPLET_ENTRY_OFF && pc - APPLET_ENTRY_OFF < self.app.payload.len() as u32)
+                || self
+                    .global_libraries
+                    .values()
+                    .any(|lib| lib.code.contains(&pc))
+        };
+        let single = executable(id)
+            && !executable(cb)
+            && (cb == 0 || (HEAP_BASE..HEAP_BASE + HEAP_SIZE).contains(&cb));
         let interval = interval_ms.max(1) as u64;
         self.rpt_timers[slot] = RptTimer {
             used: true,
             id,
             cb: if single { id } else { cb },
+            data: if single { cb } else { 0 },
             interval_ms: if single { 0 } else { interval },
             next_ms: self.now_ms() + interval,
         };
@@ -983,6 +1158,7 @@ impl ZmaeeMachine {
                     used: false,
                     id: 0,
                     cb: 0,
+                    data: 0,
                     interval_ms: 0,
                     next_ms: 0,
                 };
@@ -1035,7 +1211,7 @@ impl ZmaeeMachine {
             let t = self.shell_timers.remove(pos);
             if t.cb != 0 {
                 log::debug!("timer id={} due, calling cb={:#x}", t.id, t.cb);
-                self.call_guest(t.cb, t.id, t.a5, 0, 0, CALLBACK_BUDGET);
+                self.call_guest(t.cb, t.id, t.a5, 0, 0, SCENE_BUDGET);
             }
         }
         for slot in 0..self.rpt_timers.len() {
@@ -1050,7 +1226,14 @@ impl ZmaeeMachine {
             if self.rpt_timers[slot].interval_ms == 0 {
                 self.rpt_timers[slot].used = false;
             }
-            self.call_guest(cb, slot as u32, 0, 0, 0, CALLBACK_BUDGET);
+            self.call_guest(
+                cb,
+                slot as u32,
+                self.rpt_timers[slot].data,
+                0,
+                0,
+                CALLBACK_BUDGET,
+            );
         }
     }
 
@@ -1075,7 +1258,8 @@ impl ZmaeeMachine {
                 InputEvent::TouchUp(x, y) => (10, x, y),
                 InputEvent::TouchMove(x, y) => (11, x, y),
             };
-            self.call_guest(self.handler, self.instance, cmd, a, b, INPUT_BUDGET);
+            self.call_guest(self.handler, self.instance, cmd, a, b, SCENE_BUDGET);
+            self.refresh_component();
             if self.stage >= 2 {
                 self.stage = 2;
             }
@@ -1212,6 +1396,120 @@ impl ZmaeeMachine {
         }
     }
 
+    fn register_arm_library(
+        &mut self,
+        app: &AppPackage,
+        blob: u32,
+        size: u32,
+        sp: u32,
+    ) -> Option<u32> {
+        if app.got_offset() != 0 || app.payload.get(3) != Some(&0xea) {
+            return None;
+        }
+        let base = blob + APPLET_ENTRY_OFF;
+        let out = base + app.payload_size;
+        self.mem.write(blob, &app.header).ok()?;
+        self.mem
+            .write_u32(blob + ROOT_SLOT_OFF, ROOT_TABLE_ADDR)
+            .ok()?;
+        self.mem.write(base, &app.payload).ok()?;
+        let mut cpu = ArmCpu::new();
+        cpu.reg_set(0, out);
+        cpu.reg_set(1, out + 4);
+        cpu.reg_set(reg::SP, sp);
+        cpu.reg_set(reg::LR, STOP_ADDRESS);
+        cpu.reg_set(reg::PC, base);
+        for _ in 0..4096 {
+            if cpu.pc() == STOP_ADDRESS {
+                let bytes = self.mem.read_u32(out).ok()?;
+                if !(4..=BLOB_SIZE).contains(&bytes) {
+                    return None;
+                }
+                for offset in (0..size).step_by(4) {
+                    let method = self.mem.read_u32(out + 4 + offset).ok()?;
+                    if (method != 0 || offset < 12) && !(base..out).contains(&(method & !1)) {
+                        log::debug!("invalid library export {offset:x} {method:x}");
+                        return None;
+                    }
+                }
+                return Some(bytes);
+            }
+            if !(base..out).contains(&cpu.pc())
+                || !matches!(
+                    cpu.step_once(&mut self.mem),
+                    crate::cpu::StepOutcome::Running
+                )
+            {
+                return None;
+            }
+        }
+        log::warn!(
+            "ARM library registration budget exhausted at {:#x}",
+            cpu.pc()
+        );
+        None
+    }
+
+    /// Load a guest image through the same file overlay as the applet.
+    /// A successful registration publishes one shared object for this machine.
+    fn load_global_library(&mut self, name: String, size: u32) -> Option<u32> {
+        if let Some(lib) = self.global_libraries.get(&name) {
+            return (lib.table_size == size).then_some(lib.object);
+        }
+        if self.loading_library || !(4..=4096).contains(&size) || !size.is_multiple_of(4) {
+            return None;
+        }
+        let handle = self.fs.open_file(&name, 1);
+        if handle == 0 {
+            return None;
+        }
+        let data = self.fs.read(handle, BLOB_SIZE as usize);
+        self.fs.release(handle);
+        let app = AppPackage::from_library(std::path::Path::new(&name), data).ok()?;
+        let blob = self.heap_alloc(APPLET_ENTRY_OFF + app.payload_size + 4 + size);
+        if blob == 0 {
+            return None;
+        }
+        let sp = self.get_reg(reg::SP);
+        let instance_size = if self.mips.is_some() {
+            crate::mips16::register_library(&app, blob, size, sp, &mut self.mem)
+        } else {
+            self.register_arm_library(&app, blob, size, sp)
+        };
+        let object = instance_size.map_or(0, |bytes| self.heap_alloc(bytes));
+        if object == 0 {
+            self.heap.free(blob);
+            log::debug!("guest library registration failed for {name:?}");
+            return None;
+        }
+        let table = blob + APPLET_ENTRY_OFF + app.payload_size + 4;
+        let _ = self.mem.write_u32(object, table);
+        // ARM interface slot 2 initializes the new object. Keep nested
+        // guest calls from clobbering the caller or recursing into the loader.
+        if self.mips.is_none() && size >= 12 {
+            let init = self.mem.read_u32(table + plat::extension::INIT).ok()?;
+            let caller = self.cpu.clone();
+            self.loading_library = true;
+            self.call_guest(init, object, 0, 0, 0, CALLBACK_BUDGET);
+            self.loading_library = false;
+            self.cpu = caller;
+            if !self.stop_reason.is_empty() {
+                self.heap.free(object);
+                self.heap.free(blob);
+                return None;
+            }
+        }
+        self.global_libraries.insert(
+            name,
+            GuestLibrary {
+                table_size: size,
+                object,
+                code: blob + APPLET_ENTRY_OFF..table - 4,
+            },
+        );
+        Some(object)
+    }
+
     fn shell_service(&mut self, off: u32) -> TrapResult {
         let (r1, r2, r3) = (self.get_reg(1), self.get_reg(2), self.get_reg(3));
         match off {
@@ -1227,6 +1525,7 @@ impl ZmaeeMachine {
                     0x0100_0009 => G_TAPI_ADDR,
                     0x0100_000B => SETTING_OBJ,
                     0x0100_000C => G_MEDIA_ADDR,
+                    0x0100_000F => ZIP_OBJ,
                     // A successful result must point to a usable vtable.
                     _ => 0,
                 };
@@ -1256,12 +1555,32 @@ impl ZmaeeMachine {
             }
             plat::shell::GET_TICK_COUNT => TrapResult::value(self.now_ms() as u32),
             plat::shell::GET_APPLET => TrapResult::value(self.instance),
-            plat::shell::LOAD_DLL => {
-                let out = r2;
-                if out != 0 {
-                    let _ = self.mem.write_u32(out, DLL_OBJ);
+            plat::shell::IS_GLOBAL_LIBRARY_LOADED | plat::shell::LOAD_GLOBAL_LIBRARY
+                if self.mips.is_some() =>
+            {
+                let name = self
+                    .mem
+                    .read_cstr(r1, 128)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if off == plat::shell::IS_GLOBAL_LIBRARY_LOADED {
+                    return TrapResult::value(u32::from(self.global_libraries.contains_key(&name)));
                 }
-                TrapResult::value(DLL_OBJ)
+                if r3 == 0 || !self.mem.contains(r3, 4) {
+                    return TrapResult::value(0);
+                }
+                let object = self.load_global_library(name, r2).unwrap_or(0);
+                let _ = self.mem.write_u32(r3, object);
+                TrapResult::value(object)
+            }
+            plat::shell::LOAD_DLL => {
+                let name = self.read_path(r1);
+                if r3 == 0 || !self.mem.contains(r3, 4) {
+                    return TrapResult::value(0);
+                }
+                let obj = self.load_global_library(name, r2).unwrap_or(0);
+                let _ = self.mem.write_u32(r3, obj);
+                TrapResult::value(obj)
             }
             plat::shell::UNLOAD_DLL => TrapResult::value(0),
             plat::shell::LOAD_LIBRARY_EXT => {
@@ -1461,10 +1780,12 @@ impl ZmaeeMachine {
             }
             plat::display::LOCK_SCREEN | plat::display::UNLOCK_SCREEN => TrapResult::value(0),
             plat::display::SET_LAYER_POSITION => {
-                let idx = self.gfx.active_layer(&self.mem);
-                let p = slot_payload(DISPLAY_OBJ, idx);
-                let _ = self.mem.write_u32(p + 0x04, r1);
-                let _ = self.mem.write_u32(p + 0x08, r2);
+                if self.gfx.read_layer(&self.mem, r1).is_none() {
+                    return TrapResult::value((-4i32) as u32);
+                }
+                let p = slot_payload(DISPLAY_OBJ, r1);
+                let _ = self.mem.write_u32(p + plat::layer::X, r2);
+                let _ = self.mem.write_u32(p + plat::layer::Y, r3);
                 TrapResult::value(0)
             }
             plat::display::FILL_RECT => {
@@ -1560,8 +1881,8 @@ impl ZmaeeMachine {
                 let idx = self.gfx.active_layer(&self.mem);
                 log::debug!("SetTransColor(layer={idx} enable={r1:#x} color={r2:#08x})");
                 let p = slot_payload(DISPLAY_OBJ, idx);
-                let _ = self.mem.write_u32(p + 0x2C, r1);
-                let _ = self.mem.write_u32(p + 0x30, r2);
+                let _ = self.mem.write_u32(p + plat::layer::KEY_ENABLED, r1);
+                let _ = self.mem.write_u32(p + plat::layer::KEY_COLOR, r2);
                 TrapResult::value(0)
             }
             plat::display::SET_OPACITY | plat::display::REGISTER_CUSTOM_FONT => {
@@ -1584,10 +1905,21 @@ impl ZmaeeMachine {
                 TrapResult::value(ok as u32)
             }
             plat::display::BITBLT => {
-                // BitBlt(display, x, y, surface, rectPtr, mode, flags)
+                // A bitmap descriptor starts at the supplied address. An IBitmap
+                // object has a vtable and a reference count before the descriptor.
                 let rect_ptr = self.arg(4);
                 let mode = self.arg(5);
                 let (x, y) = (r1 as i32, r2 as i32);
+                let (sx, sy, sw, sh) = self.read_rect(rect_ptr);
+                if let Some((w, h, pixels)) =
+                    self.images
+                        .bitmap_info_rgba(&self.mem, r3, sx, sy, sw, sh, self.arg(6) != 0)
+                {
+                    let (dw, dh) = crate::gfx::transformed_size(w, h, mode);
+                    self.gfx
+                        .blit_rgba_scaled(&mut self.mem, x, y, dw, dh, &pixels, w, h, mode);
+                    return TrapResult::value(1);
+                }
                 if self.draw_object(r3, x, y, rect_ptr, 0, 0, mode) {
                     return TrapResult::value(1);
                 }
@@ -1600,6 +1932,18 @@ impl ZmaeeMachine {
                 };
                 let ok = self.gfx.blit_surface(&mut self.mem, r3, x, y, clip);
                 TrapResult::value(ok as u32)
+            }
+            plat::display::FLATTEN => {
+                if !(1..=16).contains(&r1) || r2 == 0 || !self.mem.contains(r2, r1 * 4) {
+                    return TrapResult::value((-4i32) as u32);
+                }
+                let mut layers = [0; 16];
+                let selected = &mut layers[..r1 as usize];
+                for (i, layer) in selected.iter_mut().enumerate() {
+                    *layer = self.mem.read_u32(r2 + i as u32 * 4).unwrap_or(u32::MAX);
+                }
+                self.gfx.flatten(&mut self.mem, selected);
+                TrapResult::value(0)
             }
             plat::display::STRETCH_BLT => {
                 // StretchBlt(display, dstRect*, bitmapInfo*, srcRect*, mask)
@@ -1659,10 +2003,61 @@ impl ZmaeeMachine {
         }
     }
 
+    fn write_file_info(&mut self, path: &std::path::Path, out: u32) -> bool {
+        use plat::filemgr::*;
+        let Ok(meta) = path.symlink_metadata() else {
+            return false;
+        };
+        if meta.is_symlink() {
+            return false;
+        }
+        if out == 0 {
+            return true;
+        }
+        if !self.mem.contains(out, INFO_SIZE) {
+            return false;
+        }
+        self.mem.zero(out, INFO_SIZE);
+        let len = meta.len();
+        let _ = self.mem.write_u32(out, if meta.is_dir() { 2 } else { 0 });
+        let _ = self.mem.write_u32(out + SIZE_HIGH, (len >> 32) as u32);
+        let _ = self.mem.write_u32(out + SIZE_LOW, len as u32);
+        if let Some(name) = path.file_name() {
+            let name = name.to_string_lossy();
+            let n = name.len().min((INFO_SIZE - NAME - 1) as usize);
+            let _ = self.mem.write(out + NAME, &name.as_bytes()[..n]);
+        }
+        true
+    }
+
     fn filemgr_service(&mut self, off: u32) -> TrapResult {
         let r1 = self.get_reg(1);
         let r2 = self.get_reg(2);
         match off {
+            plat::filemgr::ENUM_INIT => {
+                let path = self.read_path(r1);
+                self.directory_entries.clear();
+                let Some(entries) = self.fs.directory(&path) else {
+                    return TrapResult::value(u32::MAX);
+                };
+                self.directory_entries = entries.into();
+                TrapResult::value(0)
+            }
+            plat::filemgr::ENUM_NEXT => {
+                if r1 == 0 {
+                    return TrapResult::value(u32::MAX);
+                }
+                while let Some(path) = self.directory_entries.pop_front() {
+                    if self.write_file_info(&path, r1) {
+                        return TrapResult::value(0);
+                    }
+                }
+                TrapResult::value(u32::MAX)
+            }
+            plat::filemgr::ENUM_CLOSE => {
+                self.directory_entries.clear();
+                TrapResult::value(0)
+            }
             plat::filemgr::ADDREF => TrapResult::value(1),
             plat::filemgr::RELEASE => TrapResult::value(0),
             plat::filemgr::OPEN_FILE => {
@@ -1694,33 +2089,15 @@ impl ZmaeeMachine {
             }),
             plat::filemgr::X34 => TrapResult::value(self.fs.free_size()),
             plat::filemgr::X0C => {
-                // GetInfo(name, out): {u32 kind (0 file / 2 dir), size hi,
-                // size lo, basename char[64]} in a 0x4C-byte record; -1 when
-                // the file does not exist.
                 let path = self.read_path(r1);
-                let out = r2;
-                if out != 0 {
-                    self.mem.zero(out, 0x4C);
+                if r2 != 0 {
+                    self.mem.zero(r2, plat::filemgr::INFO_SIZE);
                 }
-                match self.fs.resolve(&path, false) {
-                    Some(p) => {
-                        let meta = std::fs::metadata(&p).ok();
-                        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
-                        let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
-                        if out != 0 {
-                            let _ = self.mem.write_u32(out, if is_dir { 2 } else { 0 });
-                            let _ = self.mem.write_u32(out + 4, (len >> 32) as u32);
-                            let _ = self.mem.write_u32(out + 8, len as u32);
-                            if let Some(name) = p.file_name() {
-                                let b = name.to_string_lossy();
-                                let _ = self.mem.write(out + 12, b.as_bytes());
-                                let _ = self.mem.write_u8(out + 12 + b.len().min(63) as u32, 0);
-                            }
-                        }
-                        TrapResult::value(0)
-                    }
-                    None => TrapResult::value(0xFFFF_FFFF),
-                }
+                let ok = self
+                    .fs
+                    .resolve(&path, false)
+                    .is_some_and(|path| self.write_file_info(&path, r2));
+                TrapResult::value(if ok { 0 } else { u32::MAX })
             }
             _ => self.unknown_service(FILEMGR_VT_ADDR + off),
         }
@@ -1888,7 +2265,7 @@ impl ZmaeeMachine {
         String::new()
     }
 
-    fn format(&self, fmt: &str, mut args: impl Iterator<Item = u64>) -> String {
+    fn format(&self, fmt: &str, mut args: impl FnMut(char) -> Option<u64>) -> String {
         let mut out = String::new();
         let mut chars = fmt.chars().peekable();
         while let Some(c) = chars.next() {
@@ -1896,11 +2273,15 @@ impl ZmaeeMachine {
                 out.push(c);
                 continue;
             }
+            let mut width = 0usize;
+            let zero_pad = chars.peek() == Some(&'0');
             while chars
                 .peek()
                 .is_some_and(|c| "-+ #.0123456789hl".contains(*c))
             {
-                chars.next();
+                if let Some(digit) = chars.next().and_then(|c| c.to_digit(10)) {
+                    width = (width * 10 + digit as usize).min(512);
+                }
             }
             let Some(kind) = chars.next() else { break };
             if kind == '%' {
@@ -1912,12 +2293,14 @@ impl ZmaeeMachine {
                 out.push(kind);
                 continue;
             }
-            let value = args.next().unwrap_or(0);
+            let value = args(kind).unwrap_or(0);
             let arg = value as u32;
             match kind {
                 'd' | 'i' => out.push_str(&(arg as i32).to_string()),
                 'u' => out.push_str(&arg.to_string()),
                 'o' => out.push_str(&format!("{arg:o}")),
+                'x' if zero_pad => out.push_str(&format!("{arg:0width$x}")),
+                'X' if zero_pad => out.push_str(&format!("{arg:0width$X}")),
                 'x' => out.push_str(&format!("{arg:x}")),
                 'X' => out.push_str(&format!("{arg:X}")),
                 'p' => out.push_str(&format!("{arg:#x}")),
@@ -1940,7 +2323,7 @@ const INSNS_PER_MS: u64 = 10_000;
 // Resource decoding can run synchronously during input and timer callbacks.
 const CALLBACK_BUDGET: u64 = 24_000_000;
 // A scene change can decompress several full-screen images before returning.
-const INPUT_BUDGET: u64 = 64_000_000;
+const SCENE_BUDGET: u64 = 64_000_000;
 
 fn split_f64(v: f64) -> (u32, u32) {
     let bits = v.to_bits();
@@ -1980,7 +2363,216 @@ mod tests {
     use super::*;
     use crate::format::HEADER_SIZE;
 
-    fn test_machine() -> ZmaeeMachine {
+    fn mips_image(slot: u16) -> Vec<u8> {
+        // Synthetic position-independent entry. Load the handler via the GOT
+        // and publish it in the delay slot of the return to the launcher.
+        let mut header = vec![0; HEADER_SIZE];
+        header[0x14..0x18].copy_from_slice(b"Test");
+        let mut code = Vec::new();
+        for op in [
+            0x6a40u16,     // li v0,64
+            0xdc40,        // sw v0,0(a0)
+            0xb309,        // lw v1,36(pc) at offset 4
+            0xe820,        // jr ra
+            0xdd60 | slot, // sw v1,slot*4(a1)
+            0x6500,
+            0xe820, // handler: jr ra
+            0xdca4, // sw a1,16(a0)
+        ] {
+            code.extend(op.to_le_bytes());
+        }
+        code.resize(32, 0);
+        for word in [0u32, 0x8000_0000, 13, 0] {
+            code.extend(word.to_le_bytes());
+        }
+        header[12..16].copy_from_slice(&(code.len() as u32).to_le_bytes());
+        header[16..20].copy_from_slice(&32u32.to_le_bytes());
+        header.extend(code);
+        header
+    }
+
+    #[test]
+    fn mips_library_exports_guest_methods_and_reuses_the_object() {
+        let mut m = test_machine();
+        m.mips = Some(crate::mips16::Mips16::default());
+        m.set_reg(reg::SP, STACK_TOP - STACK_REDZONE);
+        let dir = std::env::temp_dir().join(format!("zmaee-module-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("test.dll"), mips_image(0)).unwrap();
+        m.fs = GuestFs::new(dir.clone(), dir.clone());
+        let before = m.heap.live_bytes;
+        // The library exports only one method.
+        assert!(m.load_global_library("test.dll".into(), 8).is_none());
+        assert_eq!(m.heap.live_bytes, before);
+        m.mem.write(INIT_CTX, b"test.dll\0").unwrap();
+        m.set_reg(1, INIT_CTX);
+        m.set_reg(2, 4);
+        m.set_reg(3, SIZE_SLOT);
+        let obj = m.shell_service(plat::shell::LOAD_GLOBAL_LIBRARY).r0;
+        std::fs::remove_file(dir.join("test.dll")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert_ne!(obj, 0);
+        assert_eq!(m.mem.read_u32(SIZE_SLOT), Ok(obj));
+        assert_eq!(m.shell_service(plat::shell::IS_GLOBAL_LIBRARY_LOADED).r0, 1);
+        assert_eq!(m.shell_service(plat::shell::LOAD_GLOBAL_LIBRARY).r0, obj);
+        let table = m.mem.read_u32(obj).unwrap();
+        let method = m.mem.read_u32(table).unwrap();
+        assert!(method >= HEAP_BASE);
+        m.call_guest(method, obj, 42, 0, 0, 20);
+        assert_eq!(m.bad_calls, 0);
+        assert_eq!(m.mem.read_u32(obj + 16), Ok(42));
+    }
+
+    #[test]
+    fn mips_entry_registers_a_handler_and_receives_events() {
+        let header = mips_image(2);
+        let app = AppPackage::from_bytes(std::path::Path::new("test.app"), header).unwrap();
+        let mut m = ZmaeeMachine::new(
+            app,
+            BootOptions {
+                save_dir: Some(std::env::temp_dir()),
+                ..Default::default()
+            },
+        );
+        m.boot().unwrap();
+        assert_eq!(m.handler(), APPLET_ENTRY_OFF + 13);
+        assert_eq!(m.mem.read_u32(SIZE_SLOT).unwrap(), 64);
+        m.run_frame(50);
+        assert_eq!(m.bad_calls, 0);
+        assert_eq!(m.mem.read_u32(m.instance + 16), Ok(3));
+        let sp = m.get_reg(reg::SP);
+        m.mem.write_u32(sp + 16, 123).unwrap();
+        assert_eq!(m.arg(4), 123);
+        m.call_guest(
+            plat::trap(ROOT_TABLE_ADDR + root::GET_SHELL),
+            0,
+            0,
+            0,
+            0,
+            100,
+        );
+        assert_eq!(m.bad_calls, 0);
+        // Return values arrive in v0, distinct from argument a0.
+        m.mem.write_u16(APPLET_ENTRY_OFF, 0xe820).unwrap();
+        m.mem.write_u16(APPLET_ENTRY_OFF + 2, 0xdc40).unwrap();
+        m.call_guest(APPLET_ENTRY_OFF, SIZE_SLOT, 0, 0, 0, 16);
+        assert_eq!(m.mem.read_u32(SIZE_SLOT), Ok(G_SHELL_ADDR));
+    }
+
+    fn install_code(m: &mut ZmaeeMachine, words: &[u32]) {
+        let bytes: Vec<_> = words.iter().flat_map(|op| op.to_le_bytes()).collect();
+        m.mem.write_unsuppressed(APPLET_ENTRY_OFF, &bytes).unwrap();
+        m.app.payload_size = bytes.len() as u32;
+        m.app.payload = bytes;
+    }
+
+    #[test]
+    fn dual_registration_runs_the_embedded_handler_on_both_boot_passes() {
+        let mut m = test_machine();
+        // Branch to a local registration with an inert handler, followed by
+        // a separate registration whose handler stores the latest event.
+        let words = [
+            0xea000000,
+            0xe12fff1e,
+            0xe3a02060,
+            0xe5802000,
+            0xe3a00000,
+            0xe5810000,
+            0xe5810004,
+            0xe24f0020,
+            0xe5810008,
+            0xe12fff1e,
+            0xe92d4010,
+            0xe5801018,
+            0xe8bd8010,
+            0xe3a02048,
+            0xe5802000,
+            0xe3a00000,
+            0xe5810000,
+            0xe5810004,
+            0xe59f0008,
+            0xe08f0000,
+            0xe5810008,
+            0xe12fff1e,
+            (-44i32) as u32,
+        ];
+        install_code(&mut m, &words);
+        m.boot().unwrap();
+        assert_eq!(m.mem.read_u32(m.instance + 24), Ok(3));
+        assert_eq!(m.bad_calls, 0);
+        // Out-of-section references must retain the declared entry.
+        install_code(&mut m, &words[..22]);
+        assert_eq!(m.app.entry(), APPLET_ENTRY_OFF);
+        let mut bad = words;
+        bad[22] = (-80i32) as u32;
+        install_code(&mut m, &bad);
+        assert_eq!(m.app.entry(), APPLET_ENTRY_OFF);
+    }
+
+    #[test]
+    fn component_registers_callbacks_before_dispatching_events() {
+        let mut m = test_machine();
+        install_code(
+            &mut m,
+            &[
+                0xe3a00000, 0xe12fff1e, 0xe5801010, 0xe12fff1e, // configure: save callbacks
+                0xe5801014, 0xe12fff1e,
+            ],
+        ); // dispatch: save event
+        let entry = APPLET_ENTRY_OFF;
+        m.set_reg(reg::SP, STACK_TOP - STACK_REDZONE);
+        m.mem.write_u32(SIZE_SLOT, 160).unwrap();
+        for (i, off) in [0, 4, 0, 16, 8].into_iter().enumerate() {
+            m.mem
+                .write_u32(API_SLOT + i as u32 * 4, entry + off)
+                .unwrap();
+        }
+        assert!(m.component_exports(entry + 8).is_none());
+        m.enter_event_loop();
+        m.enter_event_loop();
+        let callbacks = m.mem.read_u32(m.instance + 16).unwrap();
+        assert_eq!(m.mem.read_u32(callbacks), Ok(plat::trap(plat::host::UI)));
+        assert_eq!(m.mem.read_u32(m.instance + 20), Ok(3));
+        assert_eq!(m.bad_calls, 0);
+    }
+
+    #[test]
+    fn component_mips_stub_requires_two_valid_host_exports() {
+        let mut m = test_machine();
+        m.mips = Some(crate::mips16::Mips16::default());
+        install_code(&mut m, &[0x6a00_e820; 5]);
+        let stub = APPLET_ENTRY_OFF + 1;
+        for i in 0..5 {
+            m.mem.write_u32(API_SLOT + 4 * i, stub + 4 * i).unwrap();
+        }
+        assert_eq!(m.component_exports(stub + 8), Some((stub + 16, stub + 12)));
+        m.mem
+            .write_u32(API_SLOT + plat::host::CONFIGURE, stub + 20)
+            .unwrap();
+        assert!(m.component_exports(stub + 8).is_none());
+    }
+
+    #[test]
+    fn component_mips_resource_path_reads_o32_arguments() {
+        let mut m = test_machine();
+        m.mips = Some(crate::mips16::Mips16::default());
+        let args = INIT_CTX;
+        m.mem.write_u32(args, args + 32).unwrap();
+        m.mem.write_u32(args + 4, 8).unwrap();
+        m.mem.write(args + 8, &1.5f64.to_le_bytes()).unwrap();
+        m.mem.write(args + 32, b"sample\0").unwrap();
+        m.mem.write(args + 64, b"%s-%d.dat %f\0").unwrap();
+        m.set_reg(0, args + 128);
+        m.set_reg(1, args + 64);
+        m.set_reg(2, args);
+        m.root_service(root::SPRINTF);
+        assert_eq!(
+            m.mem.read_cstr(args + 128, 64).unwrap(),
+            "sample-8.dat 1.500000"
+        );
+    }
+
+    pub(super) fn test_machine() -> ZmaeeMachine {
         let mut header = vec![0; HEADER_SIZE];
         header[0x17c..0x180].copy_from_slice(&240u32.to_le_bytes());
         header[0x180..0x184].copy_from_slice(&320u32.to_le_bytes());
@@ -1993,6 +2585,333 @@ mod tests {
                 ..Default::default()
             },
         )
+    }
+
+    #[test]
+    fn arm_library_initializes_a_guest_object_without_overwriting_the_caller() {
+        let mut m = test_machine();
+        let mut bytes = vec![0; HEADER_SIZE];
+        // Register 64 bytes and three methods, then initialize the object.
+        for op in [
+            0xeaffffffu32,
+            0xe3a02040,
+            0xe5802000,
+            0xe28f200c,
+            0xe5812000,
+            0xe5812004,
+            0xe5812008,
+            0xe12fff1e,
+            0xe3a0202a,
+            0xe5802004,
+            0xe12fff1e,
+        ] {
+            bytes.extend(op.to_le_bytes());
+        }
+        bytes[12] = 44;
+        assert!(AppPackage::from_bytes(std::path::Path::new("test.app"), bytes.clone()).is_err());
+        let dir = std::env::temp_dir().join(format!("zmaee-arm-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("test.dll"), bytes).unwrap();
+        m.fs = GuestFs::new(dir.clone(), dir.clone());
+        m.mem.write(INIT_CTX, b"test.dll\0").unwrap();
+        m.set_reg(reg::SP, STACK_TOP - STACK_REDZONE);
+        m.set_reg(1, INIT_CTX);
+        m.set_reg(2, 12);
+        m.set_reg(3, SIZE_SLOT);
+        let obj = m.shell_service(plat::shell::LOAD_DLL).r0;
+        std::fs::remove_file(dir.join("test.dll")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert_ne!(obj, 0);
+        assert_eq!(m.mem.read_u32(SIZE_SLOT), Ok(obj));
+        assert_eq!(m.mem.read_u32(obj + 4), Ok(42));
+        assert_eq!(m.get_reg(1), INIT_CTX);
+        assert_eq!(m.get_reg(reg::SP), STACK_TOP - STACK_REDZONE);
+        assert_eq!(m.shell_service(plat::shell::LOAD_DLL).r0, obj);
+        assert_eq!(m.bad_calls, 0);
+    }
+
+    #[test]
+    fn directory_iterator_reports_each_name_once_and_terminates() {
+        use plat::filemgr::*;
+        let mut m = test_machine();
+        let dir = std::env::temp_dir().join(format!("zmaee-iter-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(dir.join("items")).unwrap();
+        std::fs::write(dir.join("items/one"), b"abc").unwrap();
+        m.fs = GuestFs::new(dir.clone(), dir.clone());
+        m.mem.write(INIT_CTX, b"items\0").unwrap();
+        m.set_reg(1, INIT_CTX);
+        let opened = m.filemgr_service(ENUM_INIT).r0;
+        m.set_reg(1, HEAP_BASE);
+        let first = m.filemgr_service(ENUM_NEXT).r0;
+        let end = m.filemgr_service(ENUM_NEXT).r0;
+        m.set_reg(1, INIT_CTX);
+        m.filemgr_service(ENUM_INIT);
+        m.filemgr_service(ENUM_CLOSE);
+        std::fs::remove_file(dir.join("items/one")).unwrap();
+        std::fs::remove_dir(dir.join("items")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert_eq!((opened, first, end), (0, 0, u32::MAX));
+        assert_eq!(m.mem.read_u32(HEAP_BASE + SIZE_LOW), Ok(3));
+        assert_eq!(m.cstr_bytes(HEAP_BASE + NAME), b"one");
+        assert!(m.directory_entries.is_empty());
+        assert_eq!(m.filemgr_service(ENUM_INIT).r0, u32::MAX);
+        assert!(m.fs.directory("../items").is_none());
+    }
+
+    #[test]
+    fn bounded_append_builds_a_path_without_overwriting_the_next_field() {
+        let mut m = test_machine();
+        m.mem.write(HEAP_BASE, b"dir/\0....!").unwrap();
+        m.mem.write(HEAP_BASE + 32, b"file.dat\0").unwrap();
+        m.set_reg(0, HEAP_BASE);
+        m.set_reg(1, HEAP_BASE + 32);
+        m.set_reg(2, 4);
+        assert_eq!(m.root_service(root::STRNCAT).r0, HEAP_BASE);
+        assert_eq!(m.mem.read_bytes(HEAP_BASE, 10).unwrap(), b"dir/file\0!");
+    }
+
+    #[test]
+    fn archive_interface_has_a_live_vtable_and_reports_unsupported_operations() {
+        let mut m = test_machine();
+        m.set_reg(1, 0x0100_000f);
+        m.set_reg(2, SIZE_SLOT);
+        assert_eq!(m.shell_service(plat::shell::CREATE_INSTANCE).r0, 0);
+        let obj = m.mem.read_u32(SIZE_SLOT).unwrap();
+        assert_eq!(m.mem.read_u32(obj), Ok(ZIP_VT_ADDR));
+        let release = ZIP_VT_ADDR + plat::zip::RELEASE;
+        assert_eq!(m.mem.read_u32(release), Ok(plat::trap(release)));
+        m.set_reg(0, obj);
+        assert_eq!(m.service(release).r0, 0);
+        assert!(m.unknown_slots.is_empty());
+        assert_eq!(m.service(ZIP_VT_ADDR + 8).r0, u32::MAX);
+        assert_eq!(m.unknown_slots, [(ZIP_VT_ADDR + 8, 1)]);
+    }
+
+    #[test]
+    fn indexed_blit_applies_transparency_to_indices_before_palette_lookup() {
+        let mut m = test_machine();
+        let info = HEAP_BASE;
+        let palette = info + 32;
+        let pixels = palette + 4;
+        for (i, value) in [2, 1, 0, 1, 1, palette, 4, pixels].into_iter().enumerate() {
+            m.mem.write_u32(info + i as u32 * 4, value).unwrap();
+        }
+        // Both entries map to red, but only index 1 is transparent.
+        m.mem.write_u32(palette, 0xf800_f800).unwrap();
+        m.mem.write(pixels, &[0, 1]).unwrap();
+        let dest = m.gfx.read_layer(&m.mem, 0).unwrap().buf;
+        let sp = STACK_TOP - STACK_REDZONE;
+        m.set_reg(reg::SP, sp);
+        m.set_reg(3, info);
+        for (mask, expected) in [(1, 0x001f_f800), (0, 0xf800_f800)] {
+            m.mem.write_u32(dest, 0x001f_001f).unwrap();
+            m.mem.write_u32(sp + 8, mask).unwrap();
+            assert_eq!(m.display_service(plat::display::BITBLT).r0, 1);
+            assert_eq!(m.mem.read_u32(dest), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn bitblt_rotates_a_cropped_rgb565_descriptor_in_both_directions() {
+        let mut m = test_machine();
+        let info = HEAP_BASE;
+        let pixels = info + 64;
+        let rect = info + 96;
+        let sp = STACK_TOP - STACK_REDZONE;
+        m.set_reg(reg::SP, sp);
+        for (i, v) in [3, 1, 1, u32::MAX, 0, 0, 0, pixels].into_iter().enumerate() {
+            m.mem.write_u32(info + i as u32 * 4, v).unwrap();
+        }
+        for (i, v) in [0x001f, 0xf800, 0x07e0].into_iter().enumerate() {
+            m.mem.write_u16(pixels + i as u32 * 2, v).unwrap();
+        }
+        for (i, v) in [1, 0, 2, 1].into_iter().enumerate() {
+            m.mem.write_u32(rect + i as u32 * 4, v).unwrap();
+        }
+        m.mem.write_u32(sp, rect).unwrap();
+        m.set_reg(3, info);
+        let dest = m.gfx.read_layer(&m.mem, 0).unwrap().buf;
+        for (mode, top, bottom) in [(5, 0xf800, 0x07e0), (7, 0x07e0, 0xf800)] {
+            m.mem.write_u32(sp + 4, mode).unwrap();
+            assert_eq!(m.display_service(plat::display::BITBLT).r0, 1);
+            assert_eq!(m.mem.read_u16(dest), Ok(top));
+            assert_eq!(m.mem.read_u16(dest + 240 * 2), Ok(bottom));
+        }
+    }
+
+    #[test]
+    fn flatten_composes_positioned_layers_in_order_without_presenting() {
+        let mut m = test_machine();
+        let rect = HEAP_BASE;
+        let ids = HEAP_BASE + 16;
+        m.mem.write_u32(rect + 8, 2).unwrap();
+        m.mem.write_u32(rect + 12, 1).unwrap();
+        for (id, fmt) in [(1, 1), (2, 3)] {
+            assert_eq!(m.gfx.create_layer(&mut m.mem, id, rect, fmt), 0);
+            m.mem.write_u32(ids + 4 * (id - 1), id).unwrap();
+            m.set_reg(1, id);
+            m.set_reg(2, 2);
+            m.set_reg(3, 1);
+            assert_eq!(m.display_service(plat::display::SET_LAYER_POSITION).r0, 0);
+        }
+        let first = m.gfx.read_layer(&m.mem, 1).unwrap().buf;
+        let second = m.gfx.read_layer(&m.mem, 2).unwrap().buf;
+        m.mem.write_u32(first, 0xf800_f800).unwrap();
+        m.mem.write_u32(second, 0xff00_ff00).unwrap();
+        m.mem.write_u32(second + 4, 0x0000_00ff).unwrap();
+        let previous = m.framebuffer()[242];
+        m.set_reg(1, 2);
+        m.set_reg(2, ids);
+        m.set_reg(3, 0);
+        assert_eq!(m.display_service(plat::display::FLATTEN).r0, 0);
+        assert_eq!(m.framebuffer()[242], previous);
+        m.gfx.update(&m.mem, (0, 0, 4, 2), &[0]);
+        assert_eq!(&m.framebuffer()[242..244], &[0x07e0, 0xf800]);
+    }
+
+    #[test]
+    fn layer_key_survives_reallocation_and_clip_is_local_to_each_layer() {
+        let mut m = test_machine();
+        let rect = HEAP_BASE;
+        m.mem.write_u32(rect + 8, 2).unwrap();
+        m.mem.write_u32(rect + 12, 1).unwrap();
+        assert_eq!(m.gfx.create_layer(&mut m.mem, 1, rect, 1), 0);
+        m.set_reg(1, 1);
+        m.display_service(plat::display::SET_ACTIVE_LAYER);
+        m.set_reg(2, 0xffff00ff);
+        m.display_service(plat::display::SET_TRANS_COLOR);
+        m.set_reg(1, 0);
+        m.set_reg(2, 0);
+        m.set_reg(3, 1);
+        m.set_reg(reg::SP, STACK_TOP - STACK_REDZONE);
+        m.mem.write_u32(STACK_TOP - STACK_REDZONE, 1).unwrap();
+        m.display_service(plat::display::SET_CLIP_RECT);
+        m.display_service(plat::display::FREE_ALL_LAYER);
+        m.gfx.fill_rect(&mut m.mem, 0, 0, 2, 1, 0x0000ff);
+        assert_eq!(m.gfx.create_layer(&mut m.mem, 1, rect, 1), 0);
+        let buf = m.gfx.read_layer(&m.mem, 1).unwrap().buf;
+        m.mem.write_u32(buf, 0xf81f_07e0).unwrap();
+        m.gfx.update(&m.mem, (0, 0, 2, 1), &[0, 1]);
+        assert_eq!(&m.framebuffer()[..2], &[0x07e0, 0x001f]);
+    }
+
+    #[test]
+    fn bitmap_decode_writes_only_the_output_pointer() {
+        let mut m = test_machine();
+        let img = m.images.create_image(&mut m.mem);
+        m.images.set_image_decoded(
+            &mut m.mem,
+            img,
+            crate::image::DecodedImage {
+                w: 1,
+                h: 1,
+                fmt: 3,
+                rgba: vec![255; 4],
+                img_type: 1,
+                trans: 0,
+            },
+            "test",
+        );
+        m.mem.write_u32(HEAP_BASE + 4, img).unwrap();
+        assert_eq!(m.images.decode_to_bitmap(&mut m.mem, img, HEAP_BASE), 0);
+        assert_ne!(m.mem.read_u32(HEAP_BASE), Ok(0));
+        assert_eq!(m.mem.read_u32(HEAP_BASE + 4), Ok(img));
+    }
+
+    #[test]
+    fn callback_state_is_isolated_from_display_services() {
+        let mut m = test_machine();
+        m.mem.write_u32(DISPLAY_OBJ, DISPLAY_VT_ADDR).unwrap();
+        m.mem.zero(CBK_OBJ + 0x400, 0x400);
+        assert_eq!(m.mem.read_u32(DISPLAY_OBJ), Ok(DISPLAY_VT_ADDR));
+    }
+
+    #[test]
+    fn library_timer_passes_user_data_exactly_once() {
+        let mut m = test_machine();
+        let entry = HEAP_BASE + 0x100;
+        m.global_libraries.insert(
+            "test".into(),
+            GuestLibrary {
+                table_size: 12,
+                object: HEAP_BASE + 64,
+                code: entry..entry + 8,
+            },
+        );
+        m.mem.write_u32(entry, 0xe5811000).unwrap(); // str r1, [r1]
+        m.mem.write_u32(entry + 4, 0xe12fff1e).unwrap();
+        m.start_rpt_timer(5, entry, HEAP_BASE);
+        m.tick_ms = 5;
+        m.dispatch_timers();
+        assert_eq!(m.mem.read_u32(HEAP_BASE), Ok(HEAP_BASE));
+        assert!(!m.rpt_timers[0].used);
+        assert_eq!(m.bad_calls, 0);
+    }
+
+    #[test]
+    fn resource_names_keep_leading_hex_zeroes() {
+        let m = test_machine();
+        assert_eq!(m.format("%08x/%08X", |_| Some(0xabc)), "00000abc/00000ABC");
+    }
+
+    #[test]
+    fn numeric_prefix_ends_at_the_field_separator() {
+        let mut m = test_machine();
+        for (src, base, value, used) in [
+            ("3,", 10, 3, 1),
+            (" -0x1a,", 0, (-26i32) as u32, 6),
+            ("xyz", 10, 0, 0),
+        ] {
+            m.mem
+                .write(HEAP_BASE, format!("{src}\0").as_bytes())
+                .unwrap();
+            m.set_reg(0, HEAP_BASE);
+            m.set_reg(1, SIZE_SLOT);
+            m.set_reg(2, base);
+            assert_eq!(m.root_service(root::STR_TO_NUM).r0, value);
+            assert_eq!(m.mem.read_u32(SIZE_SLOT), Ok(HEAP_BASE + used));
+        }
+    }
+
+    #[test]
+    fn byte_search_and_bounded_copy_preserve_field_boundaries() {
+        let mut m = test_machine();
+        let dest = HEAP_BASE + 64;
+        m.mem.write(HEAP_BASE, b"123,4\0").unwrap();
+        m.set_reg(0, HEAP_BASE);
+        m.set_reg(1, b',' as u32);
+        assert_eq!(m.root_service(root::FIND_CHAR).r0, HEAP_BASE + 3);
+        m.mem.write(dest, b"####").unwrap();
+        m.set_reg(0, dest);
+        m.set_reg(1, HEAP_BASE);
+        m.set_reg(2, 3);
+        assert_eq!(m.root_service(root::STRNCPY).r0, dest);
+        assert_eq!(m.cstr_bytes(dest), b"123#");
+    }
+
+    #[test]
+    fn prefix_comparison_distinguishes_two_resource_types() {
+        let mut m = test_machine();
+        m.mem.write(HEAP_BASE, b"abc_1\0").unwrap();
+        m.mem.write(HEAP_BASE + 64, b"abd_2\0").unwrap();
+        m.set_reg(0, HEAP_BASE);
+        m.set_reg(1, HEAP_BASE + 64);
+        m.set_reg(2, 2);
+        assert_eq!(m.root_service(root::STRNCMP).r0, 0);
+        m.set_reg(2, 3);
+        assert_eq!(m.root_service(root::STRNCMP).r0, u32::MAX);
+    }
+
+    #[test]
+    fn single_character_delimiter_is_not_a_header_pointer() {
+        let mut m = test_machine();
+        m.mem.write(HEAP_BASE, b"ab{c\0").unwrap();
+        m.mem.write(HEAP_BASE + 64, b"{\0").unwrap();
+        m.mem.write(0x7b, b"q\0").unwrap();
+        m.set_reg(0, HEAP_BASE);
+        m.set_reg(1, HEAP_BASE + 64);
+        assert_eq!(m.root_service(root::STRSTR).r0, HEAP_BASE + 2);
     }
 
     #[test]
@@ -2161,12 +3080,14 @@ mod tests {
     fn current_applet_returns_the_live_instance_with_guest_owned_fields() {
         let mut m = test_machine();
         m.instance = HEAP_BASE + 0x100;
-        m.mem
-            .write_u32(m.instance + callback::CONTEXT, DISPLAY_OBJ)
-            .unwrap();
-        let current = m.root_service(root::CREATE_CBK).r0;
-        assert_eq!(current, m.instance);
-        assert_eq!(m.mem.read_u32(current + callback::CONTEXT), Ok(DISPLAY_OBJ));
+        for context in [DISPLAY_OBJ, G_SHELL_ADDR, G_FILEMGR_ADDR, HEAP_BASE + 64] {
+            m.mem
+                .write_u32(m.instance + callback::CONTEXT, context)
+                .unwrap();
+            let current = m.root_service(root::CREATE_CBK).r0;
+            assert_eq!(current, m.instance);
+            assert_eq!(m.mem.read_u32(current + callback::CONTEXT), Ok(context));
+        }
     }
 
     #[test]
@@ -2401,10 +3322,10 @@ mod tests {
     fn shell_timer_can_complete_a_large_archive_scan() {
         let mut m = test_machine();
         let cb = APPLET_ENTRY_OFF;
-        // Count 2^19 service calls, then return through the saved LR.
+        // Count 2^20 service calls, then return through the saved LR.
         let code = [
             0xe1a0600e,
-            0xe3a04920,
+            0xe3a04940,
             0xe59f500c,
             0xe12fff35,
             0xe2544001,
@@ -2420,14 +3341,14 @@ mod tests {
         assert_eq!(m.bad_calls, 0);
         assert_eq!(
             m.slot_counts.get(&(ROOT_TABLE_ADDR + root::RAND)),
-            Some(&(1 << 19))
+            Some(&(1 << 20))
         );
     }
 
     #[test]
     fn unavailable_classes_return_an_error_and_clear_the_output_pointer() {
         let mut m = test_machine();
-        for class in [0x0100_000f, 0x0100_0013] {
+        for class in [0x0100_0013, 0x0100_0016] {
             m.mem.write_u32(HEAP_BASE, 0x1234).unwrap();
             m.set_reg(1, class);
             m.set_reg(2, HEAP_BASE);

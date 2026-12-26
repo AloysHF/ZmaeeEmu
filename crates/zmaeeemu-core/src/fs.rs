@@ -313,6 +313,36 @@ impl GuestFs {
         }
     }
 
+    /// Snapshot one directory in guest name order. Save files shadow originals.
+    pub(crate) fn directory(&self, raw: &str) -> Option<Vec<PathBuf>> {
+        let rel = normalize(raw)?;
+        let mut entries = BTreeMap::new();
+        let mut found = false;
+        for base in [&self.save_dir, &self.app_dir, &self.root_dir.join("data")] {
+            let mut dir = base.clone();
+            for part in Path::new(&rel).components() {
+                dir.push(part);
+                if dir.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+                    return None;
+                }
+            }
+            let Ok(children) = fs::read_dir(dir) else {
+                continue;
+            };
+            found = true;
+            for child in children.flatten() {
+                if child
+                    .file_type()
+                    .is_ok_and(|ty| ty.is_file() || ty.is_dir())
+                {
+                    let key = child.file_name().to_string_lossy().to_ascii_lowercase();
+                    entries.entry(key).or_insert_with(|| child.path());
+                }
+            }
+        }
+        found.then(|| entries.into_values().collect())
+    }
+
     pub fn exists(&self, raw: &str) -> bool {
         self.resolve(raw, false).is_some()
     }
