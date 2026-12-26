@@ -31,9 +31,9 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
 ## Status
 
 > **Experimental (version 0.1.0).** All 164 tested packages registered
-> an event handler and 139 completed four scripted runs without guest-call
-> failures. Of those 139, 24 showed only solid colours. Paired input tests
-> verified specific gameplay actions in seven titles.
+> an event handler and completed four scripted runs without guest-call
+> failures. Of those, 20 showed only solid colours. Paired input tests
+> verified specific gameplay actions in eight titles.
 > Compatibility is still incomplete: rendering, text layout and resource issues
 > remain on several titles, and audio and save states are not implemented.
 > See [Game Compatibility](docs/Game-Compatibility.md) for per-title

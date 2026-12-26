@@ -69,6 +69,11 @@ impl GuestMem {
                 suppress_writes: false,
             },
             Region {
+                base: CBK_OBJ,
+                data: vec![0; CBK_OBJ_SIZE as usize],
+                suppress_writes: false,
+            },
+            Region {
                 base: CBKHEAP_BASE,
                 data: vec![0; CBKHEAP_SIZE as usize],
                 suppress_writes: false,

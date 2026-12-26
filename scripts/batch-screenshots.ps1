@@ -65,9 +65,10 @@ $recipes = @{
     Extended = @{ Frames = 240; Keys = $extended }
     Soft     = @{ Frames = 240; Keys = $soft }
 }
-$late = @('000003ff', '00000414', '0000042b', '00000438', '00000439', '0000043f', '00000448',
-          '0000044a', '0000044c', '00000466', '00000472', '00000474', '0000048a',
-          '000004a6', '000004eb', '000004ef')
+$late = @('000003ff', '00000414', '0000042b', '00000432', '00000438', '00000439', '0000043f', '00000448',
+          '0000044a', '0000044c', '00000458', '00000466', '00000472', '00000474', '0000048a',
+          '0000048d', '000004a6', '000004eb', '000004ef', '0000050d',
+          '0000072b', '00000731', '00000733', '00000734')
 $softKeys = @('0000070b', '0000070c', '0000070f', '00000710', '00000712',
               '00000713', '00000714', '00000715', '00000716', '00000719',
               '0000071a', '0000071c', '0000071d', '0000071f', '00000720')
@@ -84,6 +85,9 @@ try {
             $mode = 'Keys'
             if ($id -in $using:softKeys) { $mode = 'Soft' }
             if ($id -in $using:late) { $mode = 'Extended' }
+            if ($id -in '000003e8', '00000501', '00000516', '000005ec', '000005ed', '000005ef') {
+                $mode = 'Control'
+            }
             if ($id -eq '000007cf') { $mode = 'Splash' }
         }
         $recipe = ($using:recipes)[$mode]
@@ -103,9 +107,9 @@ try {
         $failures = [int]$Matches[2]
         $varied = $summary -match ', 1 non-uniform frames$'
         $capture = $null
-        # Skip flat frames and two intentionally unpublished captures in the gallery.
+        # Keep flat frames, prefilled forms and sensitive scenes out of the gallery.
         if ($booted -and ($using:Profile -ne 'Gallery' -or
-                ($varied -and $id -notin '000004cd', '00000494'))) {
+                ($varied -and $id -notin '00000437', '00000451', '00000494', '000004cd', '00000508'))) {
             $capture = Join-Path $using:output "$id.png"
             Copy-Item -LiteralPath (Join-Path $stage "$($app.Directory.Name).png") -Destination $capture
         }

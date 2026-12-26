@@ -67,6 +67,7 @@ returns an error instead of silently wrapping.
 | Guest heap | `0x200000` | `0x600000` | `root.malloc`/`malloc_screen` arena |
 | Shim | `0x800000` | `0x6B0000` | Root table, vtables, service data/objects, pools, layer pixels |
 | Trampoline | `0xEB0000` | `0x80000` | One trap address per shim slot (`TRAMP_BASE + slot - SHIM_BASE`) |
+| CBK record | `0x1000000` | `0x40000` | Callback state isolated from display and shell objects |
 | CBK heap | `0x1100000` | `0x100000` | Guest-managed allocator region for CBK users |
 | CBK stub | `0x1200000` | `0x1000` | ARM stub, allocator header, CBK file vtable/pool |
 | CBK scratch | `0x1201000` | `0x1000000` | Scratch space behind the CBK heap |
@@ -129,6 +130,13 @@ use the same service dispatcher with arguments in `a0–a3`, stack arguments
 starting at `sp + 16`, results in `v0/v1` and the return address in `ra`.
 Unsupported instructions log the opcode and fault the call.
 
+ARM shell slot `0x58` takes a filename, a method table size in bytes and
+an output pointer. The loader runs the guest registration code in a
+separate CPU for up to 4,096 instructions. It validates the object size
+and exported addresses, runs the initializer at table offset `0x08`
+when present and restores the caller's registers. The machine caches
+the initialized object for subsequent requests of the same size.
+
 The shell can register a guest MIPS16 global library through slots `0x68`
 (query) and `0x6C` (load). The guest filesystem supplies a container, which
 is relocated into the guest heap. A separate register bank runs its entry
@@ -148,9 +156,9 @@ The stop sentinel is `0x000FF000` inside the blob region. Guest execution
 also stops if the PC is below the payload entry (`< 0x188`, inside the header)
 or outside mapped memory; both leave a stop reason for diagnostics.
 
-Budgets: boot 20M instructions; startup/timer callbacks 24M; input callbacks
-64M (a scene change may synchronously decode several images); each idle
-event-loop re-entry 8M. Service traps cost 32 cycles. The guest clock is
+Boot has a 20M instruction budget. Startup and root timer callbacks have
+24M. Input and shell timer callbacks have 64M because a scene change can
+synchronously decode several images. Each idle event-loop re-entry has 8M. Service traps cost 32 cycles. The guest clock is
 `tick_ms + frame_cycles / 10_000`: frame elapsed time plus one millisecond per
 10,000 executed instructions (10 MIPS), so busy-waiting applets observe time
 passing.
@@ -169,8 +177,8 @@ passing.
   (`0x1184`) and the event-loop callback itself (`0x118C`/`0x1180`).
 - **Shell** — add/release, `CreateInstance` for file manager, network,
   display, TAPI, settings and media classes, device info, directory string
-  queries, tick count, `GetApplet`, DLL load/unload (returns a trap-backed
-  guest object), extended library loading, shell timers and cancellation.
+  queries, tick count, `GetApplet`, guest library loading, extended library
+  stubs, shell timers and cancellation.
   Unsupported classes clear the output pointer and return an error.
 - **Display** — layer creation/extraction (`CreateLayer`, `CreateLayerExt`,
   `FreeLayer`, `GetLayerInfo`, `SetActiveLayer`, `SetLayerPosition`), `Update`
@@ -178,7 +186,7 @@ passing.
   and drawing, font metrics, fills, lines, rectangles, pixels, `DrawImage` /
   `DrawBitmap` / `DrawBitmapEx` / `DrawBitmapFrame`, `BitBlt`, `StretchBlt`,
   `DrawImageExt`, `CreateBitmap`, `LoadBitmap`, `CreateImage`, and `Refresh`.
-- **FileManager / IFile** — open, lookup/info, mkdir, exists, drive queries
+- **FileManager / IFile** — open, lookup/info, enumeration, mkdir, exists, drive queries
   and free-space queries through the guest filesystem; `IFile` exposes
   add/release, read, write, seek and tell with independent handle cursors.
 - **IImage / IBitmap / Surface** — `IImage.SetData` accepts a resource name or
@@ -244,6 +252,11 @@ format-specific transparency-key lookup and returns RGBA; `Decode` fills an
   and `..` components are rejected; symlinks in the save path are refused.
 - A leading-dot literal (for example `.txt`) expands with the applet file
   stem.
+- Directory enumeration snapshots immediate children of the requested
+  directory in the save overlay, applet directory and shared data directory.
+  It returns duplicate names once, preferring saves. Slots `0x24`, `0x28`
+  and `0x2C` start, advance and close the enumeration. An exhausted cursor
+  returns `0xFFFFFFFF`.
 - Writes always target the save directory, keyed by relative path. Writes to
   one open file propagate to other handles on the same save path.
 - Reads prefer an existing save file, then look in the applet directory, the
@@ -271,8 +284,11 @@ the guest raster; repeated identical samples emit nothing; key events queued
 on a frame are delivered before pointer events.
 
 Shell single-shot timers (one earliest due timer per frame tick) and up to
-eight repeating timers run on the same guest clock. Timer callbacks and input
-callbacks use the callback convention and budgets above.
+eight root timers run on the same guest clock. Root timers normally take
+`(delay, id, function)` and repeat. If the second argument points into
+applet or library code and the third is null or a heap data pointer,
+the timer fires once with its slot in R0 and user data in R1. The guest
+can re-arm it inside the callback.
 
 ## Frontends and tools
 

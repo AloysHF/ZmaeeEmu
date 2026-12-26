@@ -41,7 +41,15 @@ and optionally the companion directory layout (`--dir`).
 
 ## Payload mapping
 
-- ARM/Thumb payload bytes are copied unchanged after header normalization.
+- ARM/Thumb payload bytes normally follow the normalized header unchanged.
+  A second ARM layout has eight reserved bytes before the screen dimensions
+  and a shortened literal pool. The loader checks the shifted dimensions,
+  entry branch and root getter. It inserts zeroes after the last return
+  before the shell wrapper only if calls in both directions agree on the
+  missing length. This restores branch targets in memory. Missing text or
+  other literal data cannot be recovered from the padding.
+- Libraries loaded through the guest shell can have an empty name field.
+  Standalone applets still require a name.
 - A MIPS16 global offset table starts with the words `0` and `0x80000000`.
   Local page references and function pointers move with the payload.
   Imports use `0xF0000000 | index` and resolve to guest service traps.

@@ -32,6 +32,7 @@ pub const ROOT_TABLE_SIZE: u32 = 0x2000;
 
 pub mod callback {
     pub const CONTEXT: u32 = 0x48;
+    pub const UI_LIBRARY: u32 = 0x5c;
     pub const ALLOCATOR: u32 = 0x4c;
     pub const INLINE_ARENA: u32 = 0x78;
     pub const FILE_MANAGER: u32 = 0x64;
@@ -60,9 +61,12 @@ pub mod root {
     pub const ATOF: u32 = 0x070;
     pub const STR_TO_NUM: u32 = 0x074;
     pub const STR_ASSIGN: u32 = 0x078;
+    pub const FIND_CHAR: u32 = 0x07c;
     pub const STRCMP: u32 = 0x080;
+    pub const STRNCMP: u32 = 0x084;
     pub const STR_CTOR: u32 = 0x088;
     pub const STRCHR: u32 = 0x090;
+    pub const STRNCPY: u32 = 0x098;
     pub const STRPBRK: u32 = 0x0A4;
     pub const STR_FIND: u32 = 0x0A8;
     pub const STRSTR: u32 = 0x0B0;
@@ -88,6 +92,7 @@ pub mod root {
 }
 
 pub mod extension {
+    pub const INIT: u32 = 8;
     pub const TABLE_SIZE: u32 = 0x18;
     pub const EVENT: u32 = 0x0c;
 }
@@ -171,6 +176,13 @@ pub mod filemgr {
     pub const X0C: u32 = 0x0C;
     pub const X14: u32 = 0x14;
     pub const X20: u32 = 0x20;
+    pub const ENUM_INIT: u32 = 0x24;
+    pub const ENUM_NEXT: u32 = 0x28;
+    pub const ENUM_CLOSE: u32 = 0x2c;
+    pub const INFO_SIZE: u32 = 0x4c;
+    pub const SIZE_HIGH: u32 = 4;
+    pub const SIZE_LOW: u32 = 8;
+    pub const NAME: u32 = 12;
     pub const X30: u32 = 0x30;
     pub const X34: u32 = 0x34;
 }
@@ -207,9 +219,12 @@ pub fn slot_name(slot: u32) -> String {
         (root::ATOF, "root.atof"),
         (root::STR_TO_NUM, "root.str_to_num"),
         (root::STR_ASSIGN, "root.str_assign"),
+        (root::FIND_CHAR, "root.find_char"),
         (root::STRCMP, "root.strcmp"),
+        (root::STRNCMP, "root.strncmp"),
         (root::STR_CTOR, "root.str_ctor"),
         (root::STRCHR, "root.strchr"),
+        (root::STRNCPY, "root.strncpy"),
         (root::STRPBRK, "root.strpbrk"),
         (root::STR_FIND, "root.str_find"),
         (root::STRSTR, "root.strstr"),
@@ -340,19 +355,19 @@ pub fn slot_name(slot: u32) -> String {
                 "AddRef",
                 "Release",
                 "OpenFile",
-                "x0C",
-                "mkdir",
+                "GetInfo",
                 "x10",
-                "TestFile",
+                "mkdir",
                 "x18",
                 "x1C",
-                "x20",
-                "x24",
-                "x28",
-                "x2C",
+                "TestFile",
+                "EnumInit",
+                "EnumNext",
+                "EnumClose",
                 "StorageSupport",
                 "GetFreeSize",
                 "x38",
+                "x3C",
             ][..],
         ),
         (
@@ -408,9 +423,12 @@ pub const ROOT_SLOTS: &[u32] = &[
     root::ATOF,
     root::STR_TO_NUM,
     root::STR_ASSIGN,
+    root::FIND_CHAR,
     root::STRCMP,
+    root::STRNCMP,
     root::STR_CTOR,
     root::STRCHR,
+    root::STRNCPY,
     root::STRPBRK,
     root::STR_FIND,
     root::STRSTR,

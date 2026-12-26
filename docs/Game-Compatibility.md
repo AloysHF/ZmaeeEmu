@@ -1,10 +1,10 @@
 # Game Compatibility
 
-The Windows x64 release build registered an event handler for
-**all 164 packages**. Of those, **139** finished all four baseline runs
-with zero failed guest calls. That includes **24** that showed only a solid
-colour. The tests cover 157 main applications and 7 packages under `theme/`,
-including utilities and platform components.
+All **164 packages** registered an event handler and completed all four
+scripted runs with **zero failed guest calls** on Windows x64 (release).
+Of these, **144** showed multiple colours in at least one final frame
+and **20** showed only solid colours. The tests cover 157 main applications
+and 7 packages under `theme/`, including utilities and platform components.
 
 [Application list](#application-list) · [Baseline runs](#baseline-runs) ·
 [Reproduce the captures](#reproducing-the-batch-runs) ·
@@ -15,11 +15,10 @@ including utilities and platform components.
 
 Each package has one status. Select a status to jump to its first entry.
 
-- **[Gameplay](#gameplay) (7)** — Paired runs verify an in-game action such as steering or revealing a tile.
-- **[Input response](#input-response) (93)** — Input changes a menu, prompt or scene. In-game control remains unverified.
-- **[Display only](#display-only) (15)** — Some detail appears, but input has no confirmed effect.
-- **[Single colour](#single-colour) (24)** — All four final frames are solid white or black.
-- **[Call failures](#call-failures) (25)** — At least one guest call failed. This takes priority over visible progress.
+- **[Gameplay](#gameplay) (8)** — Paired runs verify an in-game action such as steering or revealing a tile.
+- **[Input response](#input-response) (114)** — Input changes a menu, prompt or scene. In-game control remains unverified.
+- **[Display only](#display-only) (22)** — Some detail appears, but input has no confirmed effect.
+- **[Single colour](#single-colour) (20)** — All four final frames are solid white or black.
 
 A successful call can still use an unimplemented service or produce incorrect
 graphics. Full playthroughs and online services are untested.
@@ -30,21 +29,25 @@ graphics. Full playthroughs and online services are untested.
 A single `0` means zero failures in all four runs. **Display** gives the
 output size in pixels. Application names come from the package headers.
 
-Select any of the 122 thumbnails for the full frame. The label identifies
+Select any of the 139 thumbnails for the full frame. The label identifies
 the replay. **Soft** uses the left soft key to pass sound prompts. **Splash**
 captures frame 10 before the login form appears. A dash marks a solid frame.
-Two other captures are marked **Withheld**.
+Five captures are marked **Withheld** because they contain prefilled account
+information or sensitive content.
 
 | Application | Status | Package | Version | Display | Failed calls | Screenshot | Observation |
 | --- | --- | --- | ---: | --- | --- | --- | --- |
 | <a name="gameplay"></a>雷霆战机 | Gameplay | `00000409.app` | 29 | 240×320 | 0 | [<img src="images/catalog/00000409.png" width="120" alt="雷霆战机 (Keys)">](images/catalog/00000409.png)<br>Keys | Two OK presses start flight. Dragging moves the red plane up and right. |
 | 落井下石 | Gameplay | `0000042f.app` | 17 | 240×320 | 0 | [<img src="images/catalog/0000042f.png" width="120" alt="落井下石 (Keys)">](images/catalog/0000042f.png)<br>Keys | Left rolls the block off the platform. Right leaves it on the path. |
+| 街头霸王 | Gameplay | `00000432.app` | 20 | 240×320 | 0 | [<img src="images/catalog/00000432.png" width="120" alt="街头霸王 (Extended)">](images/catalog/00000432.png)<br>Extended | Extended enters a fight. Up makes the player jump and Down makes the player crouch. |
 | 贪吃蛇 | Gameplay | `0000044f.app` | 13 | 240×320 | 0 | [<img src="images/catalog/0000044f.png" width="120" alt="贪吃蛇 (Keys)">](images/catalog/0000044f.png)<br>Keys | Left and Right steer the snake along different paths on the grid. |
 | 翻图识记 | Gameplay | `00000464.app` | 23 | 240×320 | 0 | [<img src="images/catalog/00000464.png" width="120" alt="翻图识记 (Keys)">](images/catalog/00000464.png)<br>Keys | Direction keys move the selection. OK reveals a second card and increases the move count. |
 | 一笔翻块 | Gameplay | `00000485.app` | 12 | 240×320 | 0 | [<img src="images/catalog/00000485.png" width="120" alt="一笔翻块 (Keys)">](images/catalog/00000485.png)<br>Keys | Direction keys move the cursor. OK changes a tile and increments the step count. The tile is striped. |
 | 炸弹小子 | Gameplay | `00000489.app` | 16 | 240×320 | 0 | [<img src="images/catalog/00000489.png" width="120" alt="炸弹小子 (Keys)">](images/catalog/00000489.png)<br>Keys | Opposite directions move the character onto different tiles and change the board. |
 | 经典扫雷 | Gameplay | `000004a6.app` | 12 | 240×320 | 0 | [<img src="images/catalog/000004a6.png" width="120" alt="经典扫雷 (Extended)">](images/catalog/000004a6.png)<br>Extended | The cursor wraps at the edge. OK reveals numbered cells. Some icons are corrupted. |
-| <a name="input-response"></a>炸弹人 | Input response | `000003ee.app` | 14 | 240×320 | 0 | [<img src="images/catalog/000003ee.png" width="120" alt="炸弹人 (Keys)">](images/catalog/000003ee.png)<br>Keys | Start menu advances to a timed maze with bombs, enemies and a score display. |
+| <a name="input-response"></a>掌盟互娱 | Input response | `00000001.app` | 101 | 240×320 | 0 | [<img src="images/catalog/00000001.png" width="120" alt="掌盟互娱 (Keys)">](images/catalog/00000001.png)<br>Keys | Keys advances from initialization to the recommendations tab. Its content area is empty. |
+| 炫彩图铃 | Input response | `000003e8.app` | 38 | 240×320 | 0 | [<img src="images/catalog/000003e8.png" width="120" alt="炫彩图铃 (Control)">](images/catalog/000003e8.png)<br>Control | Keys opens the ringtone list and moves the highlight to the second entry. |
+| 炸弹人 | Input response | `000003ee.app` | 14 | 240×320 | 0 | [<img src="images/catalog/000003ee.png" width="120" alt="炸弹人 (Keys)">](images/catalog/000003ee.png)<br>Keys | Start menu advances to a timed maze with bombs, enemies and a score display. |
 | 英语口语 | Input response | `000003f6.app` | 14 | 240×320 | 0 | [<img src="images/catalog/000003f6.png" width="120" alt="英语口语 (Keys)">](images/catalog/000003f6.png)<br>Keys | Second phrase appears. Extended switches the phrase to Chinese. |
 | 四级单词 | Input response | `000003f7.app` | 14 | 240×320 | 0 | [<img src="images/catalog/000003f7.png" width="120" alt="四级单词 (Keys)">](images/catalog/000003f7.png)<br>Keys | The word index advances. Extended shows the English term and phonetics. |
 | 猛男下楼 | Input response | `000003f8.app` | 26 | 240×320 | 0 | [<img src="images/catalog/000003f8.png" width="120" alt="猛男下楼 (Keys)">](images/catalog/000003f8.png)<br>Keys | New game opens the platform stage with hearts and a falling character. |
@@ -71,6 +74,7 @@ Two other captures are marked **Withheld**.
 | 魔兽战役 | Input response | `00000431.app` | 16 | 240×320 | 0 | [<img src="images/catalog/00000431.png" width="120" alt="魔兽战役 (Keys)">](images/catalog/00000431.png)<br>Keys | Start opens a battlefield tutorial. The instruction changes in Extended. |
 | 夺宝奇蛙 | Input response | `00000433.app` | 19 | 240×320 | 0 | [<img src="images/catalog/00000433.png" width="120" alt="夺宝奇蛙 (Keys)">](images/catalog/00000433.png)<br>Keys | Start opens a castle wall with a frog, chest and timer. |
 | 反恐风暴 | Input response | `00000434.app` | 20 | 240×320 | 0 | [<img src="images/catalog/00000434.png" width="120" alt="反恐风暴 (Keys)">](images/catalog/00000434.png)<br>Keys | Start opens the helicopter battle over a desert town. |
+| 手机MSN | Input response | `00000437.app` | 62 | 240×320 | 0 | Withheld | Keys highlights the username field on the sign-in form. Screenshot withheld. |
 | 虎将赵云 | Input response | `00000438.app` | 17 | 240×320 | 0 | [<img src="images/catalog/00000438.png" width="120" alt="虎将赵云 (Extended)">](images/catalog/00000438.png)<br>Extended | The introduction advances to combat with enemies and a health bar. |
 | 恶魔大陆 | Input response | `00000439.app` | 18 | 240×320 | 0 | [<img src="images/catalog/00000439.png" width="120" alt="恶魔大陆 (Extended)">](images/catalog/00000439.png)<br>Extended | Map selection advances to a side-scrolling battle with projectiles. |
 | 开心农场 | Input response | `0000043d.app` | 23 | 240×320 | 0 | [<img src="images/catalog/0000043d.png" width="120" alt="开心农场 (Keys)">](images/catalog/0000043d.png)<br>Keys | Start opens the farm, plots and tool selector. |
@@ -83,18 +87,23 @@ Two other captures are marked **Withheld**.
 | 劲舞团 | Input response | `0000044a.app` | 17 | 240×320 | 0 | [<img src="images/catalog/0000044a.png" width="120" alt="劲舞团 (Extended)">](images/catalog/0000044a.png)<br>Extended | Song and difficulty selection advance to the dance stage. |
 | 魔法少女 | Input response | `0000044c.app` | 16 | 240×320 | 0 | [<img src="images/catalog/0000044c.png" width="120" alt="魔法少女 (Extended)">](images/catalog/0000044c.png)<br>Extended | Map prompt advances to a vertical shooter. |
 | 喜羊羊 | Input response | `0000044d.app` | 15 | 240×320 | 0 | [<img src="images/catalog/0000044d.png" width="120" alt="喜羊羊 (Keys)">](images/catalog/0000044d.png)<br>Keys | Platform scene opens. Left and Right change the character's facing direction. |
+| MSN | Input response | `00000451.app` | 15 | 240×320 | 0 | Withheld | Keys highlights the username field on the sign-in form. Screenshot withheld. |
 | 家庭药箱 | Input response | `00000453.app` | 24 | 240×320 | 0 | [<img src="images/catalog/00000453.png" width="120" alt="家庭药箱 (Keys)">](images/catalog/00000453.png)<br>Keys | Category opens a medicine list, then an entry with details. |
 | 珠联璧合 | Input response | `00000454.app` | 15 | 240×320 | 0 | [<img src="images/catalog/00000454.png" width="120" alt="珠联璧合 (Keys)">](images/catalog/00000454.png)<br>Keys | Menu opens the marble track with coloured balls and a launcher. |
+| 个人评测 | Input response | `00000458.app` | 16 | 240×320 | 0 | [<img src="images/catalog/00000458.png" width="120" alt="个人评测 (Extended)">](images/catalog/00000458.png)<br>Extended | Extended opens the first IQ question. Without input the introduction stays on screen. |
 | 富满天下 | Input response | `0000045a.app` | 18 | 240×320 | 0 | [<img src="images/catalog/0000045a.png" width="120" alt="富满天下 (Keys)">](images/catalog/0000045a.png)<br>Keys | Menu advances to a portrait and an introduction. |
 | 色觉检查 | Input response | `0000045f.app` | 16 | 240×320 | 0 | [<img src="images/catalog/0000045f.png" width="120" alt="色觉检查 (Keys)">](images/catalog/0000045f.png)<br>Keys | Start opens a colour plate. Selection changes in Extended. |
 | 蛋大冒险 | Input response | `00000460.app` | 27 | 240×320 | 0 | [<img src="images/catalog/00000460.png" width="120" alt="蛋大冒险 (Keys)">](images/catalog/00000460.png)<br>Keys | Start opens the countdown. Extended reaches an item prompt. |
 | 守卫家园 | Input response | `00000461.app` | 16 | 240×320 | 0 | [<img src="images/catalog/00000461.png" width="120" alt="守卫家园 (Keys)">](images/catalog/00000461.png)<br>Keys | Start opens a defence stage. Enemies appear in Extended. |
-| 三国情仇 | Input response | `00000462.app` | 17 | 240×320 | 0 | [<img src="images/catalog/00000462.png" width="120" alt="三国情仇 (Keys)">](images/catalog/00000462.png)<br>Keys | Opening menu advances to a snowy road with a wait indicator. |
+| 三国情仇 | Input response | `00000462.app` | 17 | 240×320 | 0 | [<img src="images/catalog/00000462.png" width="120" alt="三国情仇 (Keys)">](images/catalog/00000462.png)<br>Keys | Opening menu advances to a snowy road with a character and a signpost. |
 | 华容道 | Input response | `00000463.app` | 13 | 240×320 | 0 | [<img src="images/catalog/00000463.png" width="120" alt="华容道 (Keys)">](images/catalog/00000463.png)<br>Keys | Start opens the burning ships sequence. Dialogue advances. |
 | 辞虎迎兔 | Input response | `00000465.app` | 15 | 240×320 | 0 | [<img src="images/catalog/00000465.png" width="120" alt="辞虎迎兔 (Keys)">](images/catalog/00000465.png)<br>Keys | Snow stage opens. Left and Right change the rabbit sprite. |
 | 大逃亡 | Input response | `00000466.app` | 15 | 240×320 | 0 | [<img src="images/catalog/00000466.png" width="120" alt="大逃亡 (Extended)">](images/catalog/00000466.png)<br>Extended | Map selection advances to a grid with a highlighted character. |
 | 非诚勿扰 | Input response | `00000469.app` | 17 | 240×320 | 0 | [<img src="images/catalog/00000469.png" width="120" alt="非诚勿扰 (Keys)">](images/catalog/00000469.png)<br>Keys | Down changes the selected call-filter option. |
+| 课程表 | Input response | `0000046d.app` | 20 | 240×320 | 0 | [<img src="images/catalog/0000046d.png" width="120" alt="课程表 (Keys)">](images/catalog/0000046d.png)<br>Keys | Right switches the timetable from Monday to Tuesday. |
+| 手机卫士 | Input response | `00000470.app` | 23 | 320×480 | 0 | [<img src="images/catalog/00000470.png" width="120" alt="手机卫士 (Keys)">](images/catalog/00000470.png)<br>Keys | Down moves the highlight from the service switch to the first list item. The list disappears in Extended. |
 | 滚动字幕 | Input response | `00000471.app` | 11 | 240×320 | 0 | [<img src="images/catalog/00000471.png" width="120" alt="滚动字幕 (Keys)">](images/catalog/00000471.png)<br>Keys | Down moves the highlight to the text option. The marquee scrolls. |
+| 十二生肖 | Input response | `00000472.app` | 19 | 240×320 | 0 | [<img src="images/catalog/00000472.png" width="120" alt="十二生肖 (Extended)">](images/catalog/00000472.png)<br>Extended | Keys opens a date validation dialog over the zodiac menu. |
 | 数独挑战 | Input response | `00000474.app` | 14 | 240×320 | 0 | [<img src="images/catalog/00000474.png" width="120" alt="数独挑战 (Extended)">](images/catalog/00000474.png)<br>Extended | Instructions give way to a populated Sudoku grid. |
 | 农夫接蛋 | Input response | `00000476.app` | 12 | 240×320 | 0 | [<img src="images/catalog/00000476.png" width="120" alt="农夫接蛋 (Keys)">](images/catalog/00000476.png)<br>Keys | Start opens the egg-catching stage. Extended reaches a purchase prompt. |
 | 黄金矿工 | Input response | `00000477.app` | 19 | 240×320 | 0 | [<img src="images/catalog/00000477.png" width="120" alt="黄金矿工 (Keys)">](images/catalog/00000477.png)<br>Keys | Menu opens the mining field. The display is sideways. |
@@ -103,6 +112,7 @@ Two other captures are marked **Withheld**.
 | 丛林射手 | Input response | `0000047d.app` | 26 | 240×320 | 0 | [<img src="images/catalog/0000047d.png" width="120" alt="丛林射手 (Keys)">](images/catalog/0000047d.png)<br>Keys | Start opens the archery scene. Score and streak counters render. |
 | 象棋新说 | Input response | `0000048a.app` | 12 | 240×320 | 0 | [<img src="images/catalog/0000048a.png" width="120" alt="象棋新说 (Extended)">](images/catalog/0000048a.png)<br>Extended | The board appears and selection moves, but pieces and labels are corrupted. |
 | 世纪佳缘 | Input response | `0000048b.app` | 15 | 240×320 | 0 | [<img src="images/catalog/0000048b.png" width="120" alt="世纪佳缘 (Keys)">](images/catalog/0000048b.png)<br>Keys | Home screen opens an account form. Sign-in untested. |
+| 摩托赛车 | Input response | `0000048d.app` | 15 | 240×320 | 0 | [<img src="images/catalog/0000048d.png" width="120" alt="摩托赛车 (Extended)">](images/catalog/0000048d.png)<br>Extended | Extended reaches the motorcycle title screen. The 240-frame control stays black. |
 | 花式撞球 | Input response | `000004a2.app` | 12 | 240×320 | 0 | [<img src="images/catalog/000004a2.png" width="120" alt="花式撞球 (Keys)">](images/catalog/000004a2.png)<br>Keys | Menu opens an air-hockey table with paddles and a puck. |
 | 跑跑卡丁 | Input response | `000004a3.app` | 18 | 240×320 | 0 | [<img src="images/catalog/000004a3.png" width="120" alt="跑跑卡丁 (Keys)">](images/catalog/000004a3.png)<br>Keys | Title advances to driver selection. Extended shows an upgrade and currency prompt. |
 | 对战军棋 | Input response | `000004a9.app` | 11 | 240×320 | 0 | [<img src="images/catalog/000004a9.png" width="120" alt="对战军棋 (Keys)">](images/catalog/000004a9.png)<br>Keys | Title advances to a board of green pieces with damaged labels. |
@@ -116,9 +126,17 @@ Two other captures are marked **Withheld**.
 | 江南洗冤录 | Input response | `000004eb.app` | 12 | 240×320 | 0 | [<img src="images/catalog/000004eb.png" width="120" alt="江南洗冤录 (Extended)">](images/catalog/000004eb.png)<br>Extended | A damaged panel clears. Extended shows dialogue under a black scene. |
 | 红警 | Input response | `000004ed.app` | 12 | 240×320 | 0 | [<img src="images/catalog/000004ed.png" width="120" alt="红警 (Keys)">](images/catalog/000004ed.png)<br>Keys | Down selects Options. Extended opens the sound setting. |
 | 宠物狗 | Input response | `000004f2.app` | 12 | 240×320 | 0 | [<img src="images/catalog/000004f2.png" width="120" alt="宠物狗 (Keys)">](images/catalog/000004f2.png)<br>Keys | Key prompt advances to instructions for choosing a dog. |
+| 魔法书院 | Input response | `00000501.app` | 991 | 240×320 | 0 | [<img src="images/catalog/00000501.png" width="120" alt="魔法书院 (Control)">](images/catalog/00000501.png)<br>Control | Keys opens a page of text from the bookshelf. |
 | 消灭星星 | Input response | `00000502.app` | 13 | 240×320 | 0 | [<img src="images/catalog/00000502.png" width="120" alt="消灭星星 (Keys)">](images/catalog/00000502.png)<br>Keys | Pause and tool icons appear after input. The board is almost entirely white. |
+| 绿色布丁 | Input response | `00000504.app` | 11 | 176×220 | 0 | [<img src="images/catalog/00000504.png" width="120" alt="绿色布丁 (Keys)">](images/catalog/00000504.png)<br>Keys | Keys opens the island selector. Some labels are missing. |
 | 千炮捕鱼 | Input response | `00000506.app` | 11 | 240×320 | 0 | [<img src="images/catalog/00000506.png" width="120" alt="千炮捕鱼 (Keys)">](images/catalog/00000506.png)<br>Keys | Objective panel advances to a menu. Magenta background and broken sprites persist. |
 | 宠物消消看 | Input response | `0000050b.app` | 10 | 240×320 | 0 | [<img src="images/catalog/0000050b.png" width="120" alt="宠物消消看 (Keys)">](images/catalog/0000050b.png)<br>Keys | Pause and item icons appear after input. The playfield is missing. |
+| 开心消消消 | Input response | `0000050d.app` | 12 | 240×320 | 0 | [<img src="images/catalog/0000050d.png" width="120" alt="开心消消消 (Extended)">](images/catalog/0000050d.png)<br>Extended | Keys enters the beach stage. The score changes in Extended but many tiles are missing. |
+| 炫彩图铃 | Input response | `00000516.app` | 102 | 240×320 | 0 | [<img src="images/catalog/00000516.png" width="120" alt="炫彩图铃 (Control)">](images/catalog/00000516.png)<br>Control | Keys opens the ringtone list and moves the highlight to the second entry. |
+| 掌盟书院 | Input response | `000005ec.app` | 11 | 240×320 | 0 | [<img src="images/catalog/000005ec.png" width="120" alt="掌盟书院 (Control)">](images/catalog/000005ec.png)<br>Control | Keys opens a page of text from the bookshelf. |
+| 掌上书院 | Input response | `000005ed.app` | 11 | 240×320 | 0 | [<img src="images/catalog/000005ed.png" width="120" alt="掌上书院 (Control)">](images/catalog/000005ed.png)<br>Control | Keys opens a page of text from the bookshelf. |
+| 安全卫士 | Input response | `000005ee.app` | 11 | 240×320 | 0 | [<img src="images/catalog/000005ee.png" width="120" alt="安全卫士 (Keys)">](images/catalog/000005ee.png)<br>Keys | Down moves the highlight from the service switch to the first list item. The list disappears in Extended. |
+| 每日一图 | Input response | `000005ef.app` | 11 | 240×320 | 0 | [<img src="images/catalog/000005ef.png" width="120" alt="每日一图 (Control)">](images/catalog/000005ef.png)<br>Control | Keys opens the ringtone list and moves the highlight to the second entry. |
 | 理财能手 | Input response | `000005f0.app` | 11 | 240×320 | 0 | [<img src="images/catalog/000005f0.png" width="120" alt="理财能手 (Keys)">](images/catalog/000005f0.png)<br>Keys | Expense editor opens with a malformed date. |
 | 铁血战将 | Input response | `0000070b.app` | 11 | 240×320 | 0 | [<img src="images/catalog/0000070b.png" width="120" alt="铁血战将 (Soft)">](images/catalog/0000070b.png)<br>Soft | Soft keys advance past sound setup to a firefight and dialogue. |
 | 我是特种兵 | Input response | `0000070c.app` | 11 | 240×320 | 0 | [<img src="images/catalog/0000070c.png" width="120" alt="我是特种兵 (Soft)">](images/catalog/0000070c.png)<br>Soft | Sound prompt advances to a street battle and a dialogue box. |
@@ -135,30 +153,37 @@ Two other captures are marked **Withheld**.
 | 血战诸神 | Input response | `0000071d.app` | 10 | 240×320 | 0 | [<img src="images/catalog/0000071d.png" width="120" alt="血战诸神 (Soft)">](images/catalog/0000071d.png)<br>Soft | Title advances to a mountain scene with dialogue. |
 | 异世香艳录 | Input response | `0000071f.app` | 10 | 240×320 | 0 | [<img src="images/catalog/0000071f.png" width="120" alt="异世香艳录 (Soft)">](images/catalog/0000071f.png)<br>Soft | Soft keys advance past sound setup to a mode and options menu. |
 | 龙珠之进化 | Input response | `00000720.app` | 10 | 240×320 | 0 | [<img src="images/catalog/00000720.png" width="120" alt="龙珠之进化 (Soft)">](images/catalog/00000720.png)<br>Soft | Star field advances to two fighters and an action bar. |
+| 孙尚香 | Input response | `0000072b.app` | 11 | 240×320 | 0 | [<img src="images/catalog/0000072b.png" width="120" alt="孙尚香 (Extended)">](images/catalog/0000072b.png)<br>Extended | Right changes the selected title menu option. |
+| 斗地主 | Input response | `00000731.app` | 10 | 240×320 | 0 | [<img src="images/catalog/00000731.png" width="120" alt="斗地主 (Extended)">](images/catalog/00000731.png)<br>Extended | Right switches the title menu from Start to Music Settings. |
+| 丛林之狐 | Input response | `00000733.app` | 10 | 240×320 | 0 | [<img src="images/catalog/00000733.png" width="120" alt="丛林之狐 (Extended)">](images/catalog/00000733.png)<br>Extended | Down moves the title menu marker from New Game to Help. |
+| 泡泡猎人 | Input response | `00000734.app` | 10 | 240×320 | 0 | [<img src="images/catalog/00000734.png" width="120" alt="泡泡猎人 (Extended)">](images/catalog/00000734.png)<br>Extended | Right switches the title menu from Start to Music Settings. |
 | 计算器 | Input response | `000007ca.app` | 13 | 240×320 | 0 | [<img src="images/catalog/000007ca.png" width="120" alt="计算器 (Keys)">](images/catalog/000007ca.png)<br>Keys | Down selects subtraction on the calculator display. |
 | 手机ＱＱ | Input response | `000007cf.app` | 132 | 240×320 | 0 | [<img src="images/catalog/000007cf.png" width="120" alt="手机ＱＱ (Splash)">](images/catalog/000007cf.png)<br>Splash | The MIPS16 applet loads its guest library. Down moves focus from account to password. Login untested. |
 | <a name="display-only"></a>AppStoreHD | Display only | `00000005.app` | 15 | 320×320 | 0 | [<img src="images/catalog/00000005.png" width="120" alt="AppStoreHD (Keys)">](images/catalog/00000005.png)<br>Keys | Textured background with a small bar and scattered pixels. No usable store controls visible. |
 | Soundboard | Display only | `00000102.app` | 10 | 240×240 | 0 | [<img src="images/catalog/00000102.png" width="120" alt="Soundboard (Keys)">](images/catalog/00000102.png)<br>Keys | A grid of 25 numbered buttons appears. Audio is unavailable. |
 | 黄道吉日 | Display only | `000003fa.app` | 27 | 240×320 | 0 | [<img src="images/catalog/000003fa.png" width="120" alt="黄道吉日 (Keys)">](images/catalog/000003fa.png)<br>Keys | Calendar and blank date fields appear. |
 | 号码归属 | Display only | `00000405.app` | 75 | 240×320 | 0 | [<img src="images/catalog/00000405.png" width="120" alt="号码归属 (Keys)">](images/catalog/00000405.png)<br>Keys | Lookup form and numeric field render. No lookup result verified. |
+| 移动飞信 | Display only | `00000430.app` | 67 | 240×320 | 0 | [<img src="images/catalog/00000430.png" width="120" alt="移动飞信 (Keys)">](images/catalog/00000430.png)<br>Keys | Logo and soft-key labels appear. The middle of the page is empty. |
 | 网络时钟 | Display only | `00000436.app` | 26 | 240×320 | 0 | [<img src="images/catalog/00000436.png" width="120" alt="网络时钟 (Keys)">](images/catalog/00000436.png)<br>Keys | Clock renders with an invalid date and damaged digits. |
+| Hello World | Display only | `00000459.app` | 10 | 240×240 | 0 | [<img src="images/catalog/00000459.png" width="120" alt="Hello World (Keys)">](images/catalog/00000459.png)<br>Keys | Three panels render with garbled text. Header ID `00000104` differs from the filename. |
 | 整蛊专家 | Display only | `0000045d.app` | 14 | 240×320 | 0 | [<img src="images/catalog/0000045d.png" width="120" alt="整蛊专家 (Keys)">](images/catalog/0000045d.png)<br>Keys | A grid of prank options appears. |
 | 水果忍者 | Display only | `0000046e.app` | 18 | 240×400 | 0 | [<img src="images/catalog/0000046e.png" width="120" alt="水果忍者 (Keys)">](images/catalog/0000046e.png)<br>Keys | Only two small icons render on an otherwise white screen. |
-| 十二生肖 | Display only | `00000472.app` | 19 | 240×320 | 0 | [<img src="images/catalog/00000472.png" width="120" alt="十二生肖 (Extended)">](images/catalog/00000472.png)<br>Extended | Zodiac menu and date fields appear in Extended. |
+| 拇指天气 | Display only | `00000493.app` | 13 | 240×400 | 0 | [<img src="images/catalog/00000493.png" width="120" alt="拇指天气 (Keys)">](images/catalog/00000493.png)<br>Keys | Only a short black bar appears on a white screen. |
+| 吹裙飘飘 | Display only | `00000494.app` | 21 | 240×320 | 0 | Withheld | The scene is incomplete. Screenshot withheld. |
 | 吞食宇宙 | Display only | `000004a0.app` | 10 | 240×320 | 0 | [<img src="images/catalog/000004a0.png" width="120" alt="吞食宇宙 (Keys)">](images/catalog/000004a0.png)<br>Keys | Score digits and streaked graphics on white. No clear game scene. |
 | 毛球弹射 | Display only | `000004d0.app` | 10 | 320×480 | 0 | [<img src="images/catalog/000004d0.png" width="120" alt="毛球弹射 (Keys)">](images/catalog/000004d0.png)<br>Keys | Two clipped, rotated buttons appear on a magenta background. |
 | 军魂 | Display only | `000004ef.app` | 12 | 240×320 | 0 | [<img src="images/catalog/000004ef.png" width="120" alt="军魂 (Extended)">](images/catalog/000004ef.png)<br>Extended | A key prompt gives way to a resource loading message. |
 | 奇缘幻境Ⅲ | Display only | `000004fe.app` | 1000 | 240×320 | 0 | [<img src="images/catalog/000004fe.png" width="120" alt="奇缘幻境Ⅲ (Keys)">](images/catalog/000004fe.png)<br>Keys | Version check and progress bar remain on screen. |
+| 微信 | Display only | `000004ff.app` | 91 | 240×320 | 0 | [<img src="images/catalog/000004ff.png" width="120" alt="微信 (Keys)">](images/catalog/000004ff.png)<br>Keys | The Java startup screen remains visible through frame 240. |
+| 手机定位 | Display only | `00000508.app` | 40 | 240×320 | 0 | Withheld | A prefilled sign-in form appears. Screenshot withheld. |
+| 锁屏大厅 | Display only | `theme/00000002/00000002.app` | 28 | 240×320 | 0 | [<img src="images/catalog/00000002.png" width="120" alt="锁屏大厅 (Keys)">](images/catalog/00000002.png)<br>Keys | The lock-screen menu appears with a connection prompt. |
+| 壁纸大厅 | Display only | `theme/00000003/00000003.app` | 30 | 240×320 | 0 | [<img src="images/catalog/00000003.png" width="120" alt="壁纸大厅 (Keys)">](images/catalog/00000003.png)<br>Keys | Wallpaper thumbnails appear behind a blank overlay. |
 | 樱花飞舞 | Display only | `theme/00000bbb/00000bbb.app` | 16 | 240×400 | 0 | [<img src="images/catalog/00000bbb.png" width="120" alt="樱花飞舞 (Keys)">](images/catalog/00000bbb.png)<br>Keys | Pink particle trails render over white. |
 | 海底世界 | Display only | `theme/00000bd6/00000bd6.app` | 16 | 240×400 | 0 | [<img src="images/catalog/00000bd6.png" width="120" alt="海底世界 (Keys)">](images/catalog/00000bd6.png)<br>Keys | Horizontal bands and a corner icon render. The underwater scene is missing. |
 | 记忆卡片 | Display only | `theme/00000c0d/00000c0d.app` | 16 | 240×400 | 0 | [<img src="images/catalog/00000c0d.png" width="120" alt="记忆卡片 (Keys)">](images/catalog/00000c0d.png)<br>Keys | A strip of photos appears at the bottom of an otherwise white frame. |
 | <a name="single-colour"></a>一点阅读 | Single colour | `00000424.app` | 11 | 240×320 | 0 | — | White at all four checkpoints. |
 | 品阅书城 | Single colour | `00000425.app` | 10 | 240×320 | 0 | — | White at all four checkpoints. |
-| 移动飞信 | Single colour | `00000430.app` | 67 | 240×320 | 0 | — | White at all four checkpoints. |
-| 手机MSN | Single colour | `00000437.app` | 62 | 240×320 | 0 | — | White at all four checkpoints. |
 | 植物VS僵尸 | Single colour | `00000440.app` | 30 | 240×320 | 0 | — | White at all four checkpoints. |
-| MSN | Single colour | `00000451.app` | 15 | 240×320 | 0 | — | White at all four checkpoints. |
-| 课程表 | Single colour | `0000046d.app` | 20 | 240×320 | 0 | — | White at all four checkpoints. |
 | 会说话的猫 | Single colour | `0000046f.app` | 29 | 240×320 | 0 | — | Black at all four checkpoints. |
 | 企鹅吃鱼 | Single colour | `000004c8.app` | 12 | 320×480 | 0 | — | White at all four checkpoints. |
 | 赏裙悦目 | Single colour | `000004ca.app` | 10 | 240×320 | 0 | — | White at all four checkpoints. |
@@ -167,40 +192,15 @@ Two other captures are marked **Withheld**.
 | 手机浏览器 | Single colour | `000004d1.app` | 120 | 240×320 | 0 | — | White at all four checkpoints. |
 | 时空碎片 | Single colour | `000004d4.app` | 11 | 320×480 | 0 | — | White at all four checkpoints. |
 | 豌豆大战僵尸 | Single colour | `000004e1.app` | 12 | 240×320 | 0 | — | White at all four checkpoints. |
-| 微信 | Single colour | `000004ff.app` | 91 | 240×320 | 0 | — | White at all four checkpoints. |
 | 书客阅读 | Single colour | `0000050c.app` | 33 | 240×320 | 0 | — | White at all four checkpoints. |
+| 宝贝听书 | Single colour | `000005f9.app` | 18 | 272×480 | 0 | — | White at all four checkpoints. |
 | 掌盟下载器 | Single colour | `00001388.app` | 63 | 240×320 | 0 | — | White at all four checkpoints. |
 | 账户中心 | Single colour | `00001389.app` | 28 | 240×320 | 0 | — | White at all four checkpoints. |
 | 评论中心 | Single colour | `0000138a.app` | 21 | 240×320 | 0 | — | The MIPS16 standalone event handler returns immediately. All four frames are white. The host-provided interface is unavailable. |
-| 锁屏大厅 | Single colour | `theme/00000002/00000002.app` | 28 | 240×320 | 0 | — | White at all four checkpoints. |
-| 壁纸大厅 | Single colour | `theme/00000003/00000003.app` | 30 | 240×320 | 0 | — | White at all four checkpoints. |
+| 有声小说 | Single colour | `00001b62.app` | 12 | 240×320 | 0 | — | White at all four checkpoints. |
+| 曲苑汇听 | Single colour | `00001b63.app` | 11 | 240×320 | 0 | — | White at all four checkpoints. |
 | 妄撮美女 | Single colour | `theme/00000bb9/00000bb9.app` | 19 | 240×400 | 0 | — | White at all four checkpoints. |
 | 乱花丛蝶 | Single colour | `theme/00000bf7/00000bf7.app` | 21 | 240×400 | 0 | — | White at all four checkpoints. |
-| <a name="call-failures"></a>掌盟互娱 | Call failures | `00000001.app` | 101 | 240×320 | 1 / 1 / 7 / 17 | — | White at all four checkpoints. |
-| 炫彩图铃 | Call failures | `000003e8.app` | 38 | 240×320 | 0 / 0 / 2 / 2 | [<img src="images/catalog/000003e8.png" width="120" alt="炫彩图铃 (Keys)">](images/catalog/000003e8.png)<br>Keys | Down highlights popular downloads. Extended reaches a wait prompt. |
-| 街头霸王 | Call failures | `00000432.app` | 20 | 240×320 | 0 / 0 / 0 / 1 | [<img src="images/catalog/00000432.png" width="120" alt="街头霸王 (Keys)">](images/catalog/00000432.png)<br>Keys | Character selection renders. Extended reports a failure at the loading screen. |
-| 个人评测 | Call failures | `00000458.app` | 16 | 240×320 | 0 / 0 / 0 / 5 | [<img src="images/catalog/00000458.png" width="120" alt="个人评测 (Keys)">](images/catalog/00000458.png)<br>Keys | IQ tab renders. Extended records five failed calls. |
-| Hello World | Call failures | `00000459.app` | 10 | 240×240 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. Header ID `00000104` differs from the filename. |
-| 手机卫士 | Call failures | `00000470.app` | 23 | 320×480 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
-| 摩托赛车 | Call failures | `0000048d.app` | 15 | 240×320 | 0 / 0 / 1 / 3 | — | Black frame. Failures start in the key runs. |
-| 拇指天气 | Call failures | `00000493.app` | 13 | 240×400 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
-| 吹裙飘飘 | Call failures | `00000494.app` | 21 | 240×320 | 15 / 37 / 37 / 120 | Withheld | Only part of the scene renders. Failures recur even when idle. |
-| 魔法书院 | Call failures | `00000501.app` | 991 | 240×320 | 0 / 0 / 2 / 2 | [<img src="images/catalog/00000501.png" width="120" alt="魔法书院 (Keys)">](images/catalog/00000501.png)<br>Keys | Bookshelf categories render. Extended reaches a wait prompt. |
-| 绿色布丁 | Call failures | `00000504.app` | 11 | 176×220 | 2 / 2 / 2 / 2 | — | White at all four checkpoints. |
-| 手机定位 | Call failures | `00000508.app` | 40 | 240×320 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
-| 开心消消消 | Call failures | `0000050d.app` | 12 | 240×320 | 1 / 1 / 1 / 1 | — | Black at all four checkpoints. |
-| 炫彩图铃 | Call failures | `00000516.app` | 102 | 240×320 | 0 / 0 / 2 / 2 | [<img src="images/catalog/00000516.png" width="120" alt="炫彩图铃 (Keys)">](images/catalog/00000516.png)<br>Keys | Download selection changes. Extended reaches a wait prompt. |
-| 掌盟书院 | Call failures | `000005ec.app` | 11 | 240×320 | 0 / 0 / 2 / 2 | [<img src="images/catalog/000005ec.png" width="120" alt="掌盟书院 (Keys)">](images/catalog/000005ec.png)<br>Keys | Book categories and a highlight render. Calls fail with input. |
-| 掌上书院 | Call failures | `000005ed.app` | 11 | 240×320 | 0 / 0 / 2 / 2 | [<img src="images/catalog/000005ed.png" width="120" alt="掌上书院 (Keys)">](images/catalog/000005ed.png)<br>Keys | Library categories and a highlight render. Calls fail with input. |
-| 安全卫士 | Call failures | `000005ee.app` | 11 | 240×320 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
-| 每日一图 | Call failures | `000005ef.app` | 11 | 240×320 | 0 / 0 / 2 / 2 | [<img src="images/catalog/000005ef.png" width="120" alt="每日一图 (Keys)">](images/catalog/000005ef.png)<br>Keys | Download selection changes. Extended reaches a wait prompt. |
-| 宝贝听书 | Call failures | `000005f9.app` | 18 | 272×480 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
-| 孙尚香 | Call failures | `0000072b.app` | 11 | 240×320 | 1 / 1 / 1 / 1 | — | Black at all four checkpoints. |
-| 斗地主 | Call failures | `00000731.app` | 10 | 240×320 | 16 / 38 / 40 / 123 | — | Black at all four checkpoints. |
-| 丛林之狐 | Call failures | `00000733.app` | 10 | 240×320 | 16 / 38 / 39 / 122 | — | Black at all four checkpoints. |
-| 泡泡猎人 | Call failures | `00000734.app` | 10 | 240×320 | 16 / 38 / 38 / 121 | — | Black at all four checkpoints. |
-| 有声小说 | Call failures | `00001b62.app` | 12 | 240×320 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
-| 曲苑汇听 | Call failures | `00001b63.app` | 11 | 240×320 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
 
 ## Baseline runs
 
@@ -210,12 +210,12 @@ remain available for reads. **Clean** means every guest call returned within
 its budget. **Varied** means the final frame contains multiple colours,
 including any rendering artifacts.
 
-- **Idle** (30 frames, no input) — 148 clean, 121 varied, 120 both.
-- **Control** (75 frames, no input) — 148 clean, 122 varied, 121 both.
-- **Keys** (75 frames, OK twice then Down) — 141 clean, 124 varied, 117 both.
-- **Extended** (240 frames, Keys then five more OK presses) — 139 clean, 124 varied, 115 both.
+- **Idle** (30 frames, no input) — 164 clean, 140 varied, 140 both.
+- **Control** (75 frames, no input) — 164 clean, 141 varied, 141 both.
+- **Keys** (75 frames, OK twice then Down) — 164 clean, 143 varied, 143 both.
+- **Extended** (240 frames, Keys then five more OK presses) — 164 clean, 144 varied, 144 both.
 
-The Control and Keys frames differed for 100 packages. The ratings use
+The Control and Keys frames differed for 108 packages. The ratings use
 visual comparisons of the screens and targeted replays. Animation or a
 different pixel count alone does not establish interaction.
 
@@ -286,6 +286,25 @@ foreach ($name in $checks.Keys) {
 Compare Left with Right for 落井下石, 贪吃蛇 and 炸弹小子. Compare Right with
 Right plus OK for 翻图识记, 一笔翻块 and 经典扫雷. All six packages completed
 these checks with zero failed calls.
+
+For 街头霸王, reuse `$root` and `$keys` from above and compare frame 265
+with no further input, Up held from frame 250 and Down held from frame
+250. The player stands, jumps and crouches respectively. All three runs
+completed with zero failed calls.
+
+```powershell
+$app = Join-Path $root '00000432/00000432.app'
+$extended = "$keys;90:down:25;92:up:25;120:down:25;122:up:25;150:down:25;152:up:25;180:down:25;182:up:25;210:down:25;212:up:25"
+foreach ($extra in '', ';250:down:13', ';250:down:14') {
+    $dir = "tmp/work/controls/$([guid]::NewGuid())"
+    ./target/release/zmaee_headless $app --frames 265 --keys "$extended$extra" --save-dir "$dir/save" --screenshot "$dir/fight.png"
+}
+```
+
+For 课程表, 孙尚香, 斗地主 and 泡泡猎人, compare a 130-frame run without
+input to one with only `--keys "90:down:16;95:up:16"` (Right). For 丛林之狐
+use `--keys "90:down:14;95:up:14"` (Down). For 个人评测 and 摩托赛车,
+compare Extended with a 240-frame run without input.
 
 ## Touch and drag verification
 

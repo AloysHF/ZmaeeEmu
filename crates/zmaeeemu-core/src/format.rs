@@ -58,6 +58,57 @@ fn cstr32(buf: &[u8], off: usize) -> String {
     String::from_utf8_lossy(&raw[..end]).trim().to_string()
 }
 
+/// Some ARM images have two extra reserved words before the screen fields
+/// and a shortened literal pool. Recover the gap only if calls on *both*
+/// sides of the pool agree on its length. Missing data remains zero.
+fn normalize_arm_layout(data: &mut Vec<u8>, len: usize) {
+    let Some(code) = data.get(HEADER_SIZE + 8..).and_then(|tail| tail.get(..len)) else {
+        return;
+    };
+    if len < 48 || len > crate::consts::BLOB_SIZE as usize
+        || data[0x174..0x17c] != [0;8]
+        || !(1..=1024).contains(&le32(data,0x17c))
+        || !(1..=1024).contains(&le32(data,0x180))
+        || code[3]!=0xea
+        // The root getter follows the entry branch and reads the slot at entry - 8.
+        || le32(code,4)!=0xe24f_000c || le32(code,8)!=0xe510_0008 || le32(code,12)!=0xe12f_ff1e
+    {
+        return;
+    }
+    // Find a shell veneer that calls the root getter and jumps through slot zero.
+    let Some(stub) = (16..=len - 20).step_by(4).find(|&i| {
+        le32(code, i) == 0xe92d_5000
+            && code[i + 7] == 0xeb
+            && le32(code, i + 8) == 0xe590_0000
+            && le32(code, i + 16) == 0xe12f_ff10
+    }) else {
+        return;
+    };
+    let target = |i: usize| i as i32 + 8 + (((le32(code, i) << 8) as i32) >> 6);
+    let gap = 4 - target(stub + 4);
+    if gap <= 0 || gap as usize > len - stub - 20 {
+        return;
+    }
+    let Some(end) = (16..stub)
+        .step_by(4)
+        .rev()
+        .find(|&i| le32(code, i) == 0xe12f_ff1e)
+    else {
+        return;
+    };
+    let linked = stub as i32 + gap;
+    if !(16..end)
+        .step_by(4)
+        .any(|i| code[i + 3] == 0xeb && target(i) == linked)
+    {
+        return;
+    }
+    let pool = HEADER_SIZE + end + 4;
+    data.drain(0x174..0x17c);
+    data.truncate(HEADER_SIZE + len - gap as usize);
+    data.splice(pool..pool, std::iter::repeat_n(0, gap as usize));
+}
+
 impl AppPackage {
     /// Loads and validates an `.app` file.
     pub fn load(path: &Path) -> Result<Self, AppError> {
@@ -68,7 +119,15 @@ impl AppPackage {
         Self::from_bytes(path, data)
     }
 
-    pub fn from_bytes(path: &Path, mut data: Vec<u8>) -> Result<Self, AppError> {
+    pub fn from_bytes(path: &Path, data: Vec<u8>) -> Result<Self, AppError> {
+        Self::parse(path, data, false)
+    }
+
+    pub(crate) fn from_library(path: &Path, data: Vec<u8>) -> Result<Self, AppError> {
+        Self::parse(path, data, true)
+    }
+
+    fn parse(path: &Path, mut data: Vec<u8>, library: bool) -> Result<Self, AppError> {
         if data.len() < HEADER_SIZE {
             return Err(AppError::TooShort(data.len()));
         }
@@ -88,6 +147,9 @@ impl AppPackage {
         {
             data.drain(0x74..0x76);
         }
+        if !library {
+            normalize_arm_layout(&mut data, payload_size as usize);
+        }
         let h = &data[..HEADER_SIZE];
         let available = (data.len() - HEADER_SIZE) as u32;
         if payload_size > available {
@@ -97,7 +159,7 @@ impl AppPackage {
             });
         }
         let name = cstr32(h, 0x014);
-        if name.is_empty() {
+        if !library && name.is_empty() {
             return Err(AppError::EmptyName);
         }
         let mut uid = [0u8; 16];
@@ -187,6 +249,43 @@ impl std::fmt::Display for AppPackage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shifted_arm_image_requires_matching_branches_across_the_gap() {
+        let mut bytes = vec![0; HEADER_SIZE + 8 + 80];
+        bytes[12] = 80;
+        bytes[20..24].copy_from_slice(b"Test");
+        bytes[0x17c] = 240;
+        bytes[0x180] = 240;
+        let start = HEADER_SIZE + 8;
+        // The two BL targets disagree with the physical offsets by eight bytes.
+        for (offset, op) in [
+            (0, 0xea000000u32),
+            (4, 0xe24f000c),
+            (8, 0xe5100008),
+            (12, 0xe12fff1e),
+            (16, 0xeb000006),
+            (20, 0xe12fff1e),
+            (24, 0x12345678),
+            (40, 0xe92d5000),
+            (44, 0xebfffff2),
+            (48, 0xe5900000),
+            (52, 0xe8bd4002),
+            (56, 0xe12fff10),
+        ] {
+            bytes[start + offset..start + offset + 4].copy_from_slice(&op.to_le_bytes());
+        }
+        let path = Path::new("test.app");
+        let app = AppPackage::from_bytes(path, bytes.clone()).unwrap();
+        assert_eq!((app.min_w, app.min_h), (240, 240));
+        assert_eq!(app.payload.len(), 80);
+        assert_eq!(app.payload[24..32], [0; 8]);
+        assert_eq!(le32(&app.payload, 32), 0x12345678);
+        assert_eq!(le32(&app.payload, 48), 0xe92d5000);
+        bytes[start + 16] = 4;
+        let unchanged = AppPackage::from_bytes(path, bytes.clone()).unwrap();
+        assert_eq!(unchanged.payload, bytes[HEADER_SIZE..HEADER_SIZE + 80]);
+    }
 
     #[test]
     fn padded_reserved_area_keeps_arm_entry_and_screen_aligned() {
