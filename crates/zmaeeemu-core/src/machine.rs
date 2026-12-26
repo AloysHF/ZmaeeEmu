@@ -106,7 +106,9 @@ impl Default for BootOptions {
 pub struct ZmaeeMachine {
     pub app: AppPackage,
     pub mem: GuestMem,
+    /// ARM/Thumb register state. MIPS16 applets use a separate register bank.
     pub cpu: ArmCpu,
+    mips: Option<crate::mips16::Mips16>,
     pub gfx: Gfx,
     pub fs: GuestFs,
     pub screen: (u32, u32),
@@ -126,6 +128,7 @@ pub struct ZmaeeMachine {
 
     heap: crate::heap::Heap,
     cbk: crate::cbk::CbkFiles,
+    global_libraries: BTreeMap<String, (u32, u32)>,
     images: ImageStore,
     instance: u32,
     handler: u32,
@@ -160,12 +163,15 @@ impl ZmaeeMachine {
                 .join(format!("{:08x}", app.applet_id))
         });
         let fs = GuestFs::new(app.app_dir(), save_dir);
-        let mem = GuestMem::new(&app.header, &app.payload, HEAP_SIZE);
+        let mut mem = GuestMem::new(&app.header, &app.payload, HEAP_SIZE);
+        let mips =
+            crate::mips16::relocate(&app.payload, app.got_offset(), APPLET_ENTRY_OFF, &mut mem);
         let gfx = Gfx::new(screen.0, screen.1);
         let mut m = Self {
             app,
             mem,
             cpu: ArmCpu::new(),
+            mips,
             gfx,
             fs,
             screen,
@@ -180,6 +186,7 @@ impl ZmaeeMachine {
             slot_counts: BTreeMap::new(),
             heap: crate::heap::Heap::new(),
             cbk: crate::cbk::CbkFiles::new(),
+            global_libraries: BTreeMap::new(),
             images: ImageStore::new(),
             instance: 0,
             handler: 0,
@@ -362,7 +369,7 @@ impl ZmaeeMachine {
             return Err(format!(
                 "boot handshake did not produce a handler (stage={}, pc={:#x}, {})",
                 self.stage,
-                self.cpu.pc(),
+                self.get_reg(reg::PC),
                 self.stop_reason
             ));
         }
@@ -370,11 +377,19 @@ impl ZmaeeMachine {
     }
 
     fn set_reg(&mut self, r: u8, v: u32) {
-        self.cpu.reg_set(r, v);
+        if let Some(mips) = &mut self.mips {
+            mips.set(r, v)
+        } else {
+            self.cpu.reg_set(r, v)
+        }
     }
 
     fn get_reg(&self, r: u8) -> u32 {
-        self.cpu.reg_get(r)
+        if let Some(mips) = &self.mips {
+            mips.get(r)
+        } else {
+            self.cpu.reg_get(r)
+        }
     }
 
     /// Runs until the stop sentinel, a fault, or the instruction budget.
@@ -383,10 +398,10 @@ impl ZmaeeMachine {
         self.stop_reason.clear();
         loop {
             if executed >= budget {
-                self.stop_reason = format!("budget exhausted at {:#x}", self.cpu.pc());
+                self.stop_reason = format!("budget exhausted at {:#x}", self.get_reg(reg::PC));
                 break;
             }
-            let pc = self.cpu.pc();
+            let pc = self.get_reg(reg::PC);
             if pc == STOP_ADDRESS {
                 break;
             }
@@ -413,7 +428,12 @@ impl ZmaeeMachine {
                     self.get_reg(1)
                 );
             }
-            match self.cpu.step_once(&mut self.mem) {
+            let step = if let Some(mips) = &mut self.mips {
+                mips.step(&mut self.mem)
+            } else {
+                self.cpu.step_once(&mut self.mem)
+            };
+            match step {
                 crate::cpu::StepOutcome::Running => {
                     executed += 1;
                     self.frame_cycles += 1;
@@ -459,6 +479,11 @@ impl ZmaeeMachine {
         }
         if let Some(j) = res.jump {
             self.set_reg(reg::PC, j);
+            return false;
+        }
+        if let Some(mips) = &mut self.mips {
+            mips.set_result(res.r0, res.r1);
+            mips.set_pc(lr);
             return false;
         }
         self.set_reg(0, res.r0);
@@ -547,7 +572,9 @@ impl ZmaeeMachine {
             3 => self.get_reg(3),
             _ => {
                 let sp = self.get_reg(reg::SP);
-                self.mem.read_u32(sp + (n - 4) * 4).unwrap_or(0)
+                // O32 reserves four stack words for the register arguments.
+                let index = if self.mips.is_some() { n } else { n - 4 };
+                self.mem.read_u32(sp.wrapping_add(index * 4)).unwrap_or(0)
             }
         }
     }
@@ -926,8 +953,12 @@ impl ZmaeeMachine {
         self.set_reg(1, r1);
         self.set_reg(2, r2);
         self.set_reg(3, r3);
-        self.set_reg(4, r0);
-        self.cpu.set_interworked_target(target);
+        if let Some(mips) = &mut self.mips {
+            mips.set_pc(target)
+        } else {
+            self.set_reg(4, r0);
+            self.cpu.set_interworked_target(target)
+        }
         self.run(budget);
         // An aborted call may have a partial stack frame and a different ISA.
         self.set_reg(reg::CPSR, cpsr);
@@ -1212,6 +1243,40 @@ impl ZmaeeMachine {
         }
     }
 
+    /// Load a guest image through the same file overlay as the applet.
+    /// A successful registration publishes one shared object for this machine.
+    fn load_global_library(&mut self, name: String, size: u32) -> Option<u32> {
+        if let Some(&(bytes, object)) = self.global_libraries.get(&name) {
+            return (bytes == size).then_some(object);
+        }
+        if !(4..=4096).contains(&size) || !size.is_multiple_of(4) {
+            return None;
+        }
+        let handle = self.fs.open_file(&name, 1);
+        if handle == 0 {
+            return None;
+        }
+        let data = self.fs.read(handle, BLOB_SIZE as usize);
+        self.fs.release(handle);
+        let app = AppPackage::from_bytes(std::path::Path::new(&name), data).ok()?;
+        let blob = self.heap_alloc(APPLET_ENTRY_OFF + app.payload_size + 4 + size);
+        if blob == 0 {
+            return None;
+        }
+        let sp = self.get_reg(reg::SP);
+        let instance_size = crate::mips16::register_library(&app, blob, size, sp, &mut self.mem);
+        let object = instance_size.map_or(0, |bytes| self.heap_alloc(bytes));
+        if object == 0 {
+            self.heap.free(blob);
+            log::debug!("guest library registration failed for {name:?}");
+            return None;
+        }
+        let table = blob + APPLET_ENTRY_OFF + app.payload_size + 4;
+        let _ = self.mem.write_u32(object, table);
+        self.global_libraries.insert(name, (size, object));
+        Some(object)
+    }
+
     fn shell_service(&mut self, off: u32) -> TrapResult {
         let (r1, r2, r3) = (self.get_reg(1), self.get_reg(2), self.get_reg(3));
         match off {
@@ -1256,6 +1321,24 @@ impl ZmaeeMachine {
             }
             plat::shell::GET_TICK_COUNT => TrapResult::value(self.now_ms() as u32),
             plat::shell::GET_APPLET => TrapResult::value(self.instance),
+            plat::shell::IS_GLOBAL_LIBRARY_LOADED | plat::shell::LOAD_GLOBAL_LIBRARY
+                if self.mips.is_some() =>
+            {
+                let name = self
+                    .mem
+                    .read_cstr(r1, 128)
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if off == plat::shell::IS_GLOBAL_LIBRARY_LOADED {
+                    return TrapResult::value(u32::from(self.global_libraries.contains_key(&name)));
+                }
+                if r3 == 0 || !self.mem.contains(r3, 4) {
+                    return TrapResult::value(0);
+                }
+                let object = self.load_global_library(name, r2).unwrap_or(0);
+                let _ = self.mem.write_u32(r3, object);
+                TrapResult::value(object)
+            }
             plat::shell::LOAD_DLL => {
                 let out = r2;
                 if out != 0 {
@@ -1979,6 +2062,102 @@ fn join_f64(lo: u32, hi: u32) -> f64 {
 mod tests {
     use super::*;
     use crate::format::HEADER_SIZE;
+
+    fn mips_image(slot: u16) -> Vec<u8> {
+        // Synthetic position-independent entry. Load the handler via the GOT
+        // and publish it in the delay slot of the return to the launcher.
+        let mut header = vec![0; HEADER_SIZE];
+        header[0x14..0x18].copy_from_slice(b"Test");
+        let mut code = Vec::new();
+        for op in [
+            0x6a40u16,     // li v0,64
+            0xdc40,        // sw v0,0(a0)
+            0xb309,        // lw v1,36(pc) at offset 4
+            0xe820,        // jr ra
+            0xdd60 | slot, // sw v1,slot*4(a1)
+            0x6500,
+            0xe820, // handler: jr ra
+            0xdca4, // sw a1,16(a0)
+        ] {
+            code.extend(op.to_le_bytes());
+        }
+        code.resize(32, 0);
+        for word in [0u32, 0x8000_0000, 13, 0] {
+            code.extend(word.to_le_bytes());
+        }
+        header[12..16].copy_from_slice(&(code.len() as u32).to_le_bytes());
+        header[16..20].copy_from_slice(&32u32.to_le_bytes());
+        header.extend(code);
+        header
+    }
+
+    #[test]
+    fn mips_library_exports_guest_methods_and_reuses_the_object() {
+        let mut m = test_machine();
+        m.mips = Some(crate::mips16::Mips16::default());
+        m.set_reg(reg::SP, STACK_TOP - STACK_REDZONE);
+        let dir = std::env::temp_dir().join(format!("zmaee-module-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("test.dll"), mips_image(0)).unwrap();
+        m.fs = GuestFs::new(dir.clone(), dir.clone());
+        let before = m.heap.live_bytes;
+        // The library exports only one method.
+        assert!(m.load_global_library("test.dll".into(), 8).is_none());
+        assert_eq!(m.heap.live_bytes, before);
+        m.mem.write(INIT_CTX, b"test.dll\0").unwrap();
+        m.set_reg(1, INIT_CTX);
+        m.set_reg(2, 4);
+        m.set_reg(3, SIZE_SLOT);
+        let obj = m.shell_service(plat::shell::LOAD_GLOBAL_LIBRARY).r0;
+        std::fs::remove_file(dir.join("test.dll")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert_ne!(obj, 0);
+        assert_eq!(m.mem.read_u32(SIZE_SLOT), Ok(obj));
+        assert_eq!(m.shell_service(plat::shell::IS_GLOBAL_LIBRARY_LOADED).r0, 1);
+        assert_eq!(m.shell_service(plat::shell::LOAD_GLOBAL_LIBRARY).r0, obj);
+        let table = m.mem.read_u32(obj).unwrap();
+        let method = m.mem.read_u32(table).unwrap();
+        assert!(method >= HEAP_BASE);
+        m.call_guest(method, obj, 42, 0, 0, 20);
+        assert_eq!(m.bad_calls, 0);
+        assert_eq!(m.mem.read_u32(obj + 16), Ok(42));
+    }
+
+    #[test]
+    fn mips_entry_registers_a_handler_and_receives_events() {
+        let header = mips_image(2);
+        let app = AppPackage::from_bytes(std::path::Path::new("test.app"), header).unwrap();
+        let mut m = ZmaeeMachine::new(
+            app,
+            BootOptions {
+                save_dir: Some(std::env::temp_dir()),
+                ..Default::default()
+            },
+        );
+        m.boot().unwrap();
+        assert_eq!(m.handler(), APPLET_ENTRY_OFF + 13);
+        assert_eq!(m.mem.read_u32(SIZE_SLOT).unwrap(), 64);
+        m.run_frame(50);
+        assert_eq!(m.bad_calls, 0);
+        assert_eq!(m.mem.read_u32(m.instance + 16), Ok(3));
+        let sp = m.get_reg(reg::SP);
+        m.mem.write_u32(sp + 16, 123).unwrap();
+        assert_eq!(m.arg(4), 123);
+        m.call_guest(
+            plat::trap(ROOT_TABLE_ADDR + root::GET_SHELL),
+            0,
+            0,
+            0,
+            0,
+            100,
+        );
+        assert_eq!(m.bad_calls, 0);
+        // Return values arrive in v0, distinct from argument a0.
+        m.mem.write_u16(APPLET_ENTRY_OFF, 0xe820).unwrap();
+        m.mem.write_u16(APPLET_ENTRY_OFF + 2, 0xdc40).unwrap();
+        m.call_guest(APPLET_ENTRY_OFF, SIZE_SLOT, 0, 0, 0, 16);
+        assert_eq!(m.mem.read_u32(SIZE_SLOT), Ok(G_SHELL_ADDR));
+    }
 
     fn test_machine() -> ZmaeeMachine {
         let mut header = vec![0; HEADER_SIZE];

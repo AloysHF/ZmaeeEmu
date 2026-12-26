@@ -24,6 +24,10 @@ pub fn trap_slot(pc: u32) -> u32 {
     SHIM_BASE + (pc - TRAMP_BASE)
 }
 
+/// Compiler helper imports outside the ordinary root slot numbering.
+pub(crate) const MIPS_MEMSET: u32 = 0x416;
+pub(crate) const MIPS_MEMCPY: u32 = 0x417;
+pub(crate) const MIPS_IMPORT: u32 = 0xf000_0000;
 pub const ROOT_TABLE_SIZE: u32 = 0x2000;
 
 pub mod callback {
@@ -105,6 +109,8 @@ pub mod shell {
     pub const GET_TICK_COUNT: u32 = 0x48;
     pub const LOAD_DLL: u32 = 0x58;
     pub const UNLOAD_DLL: u32 = 0x5C;
+    pub const IS_GLOBAL_LIBRARY_LOADED: u32 = 0x68;
+    pub const LOAD_GLOBAL_LIBRARY: u32 = 0x6c;
     pub const LOAD_LIBRARY_EXT: u32 = 0x78;
     pub const GET_APP_DIR: u32 = 0x80;
 }
@@ -252,8 +258,8 @@ pub fn slot_name(slot: u32) -> String {
                 "UnloadDLL",
                 "x60",
                 "x64",
-                "x68",
-                "x6C",
+                "IsGlobalLibraryLoaded",
+                "LoadGlobalLibrary",
                 "x70",
                 "x74",
                 "LoadLibraryExt",

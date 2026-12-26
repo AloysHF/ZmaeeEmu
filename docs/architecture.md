@@ -1,9 +1,8 @@
 # Architecture
 
 ZmaeeEmu is a pure-Rust, high-level emulator for ZMAEE (掌盟互娱)
-feature-phone `.app` applets. Applets are not bytecode and are not relocated:
-the payload is position-dependent ARM/Thumb code whose absolute addresses
-equal their file offsets. The core maps the image, runs the guest CPU, and
+feature-phone `.app` applets. Most applets contain position-dependent ARM/Thumb
+code. Some use position-independent MIPS16 code. The core maps the image, runs the guest CPU, and
 reimplements the phone platform contract that the guest calls into — heap,
 strings, timers, callbacks, files, display layers, images and input. The
 desktop window, libretro core and EmulatorJS build are thin frontends over
@@ -19,6 +18,7 @@ crates/
 │       ├── format.rs        # .app header parsing/validation, screen selection
 │       ├── mem.rs           # Checked sparse guest memory regions
 │       ├── cpu.rs           # armv4t_emu wrapper, ARMv5TE completion, step loop
+│       ├── mips16.rs        # MIPS16 interpreter and guest relocation
 │       ├── consts.rs        # Memory map, object/vtable/pool addresses
 │       ├── plat.rs          # Vtable slot layouts, trap mapping, slot names
 │       ├── machine.rs       # Boot, dispatch, timers, input, frame loop
@@ -46,11 +46,9 @@ advance the machine and read the RGB565 presentation surface.
 
 ## `.app` container and guest mapping
 
-`format.rs` validates the fixed 392-byte (`0x188`) header and copies the
-header plus payload into the guest image. The image is mapped at guest base 0
-with the payload starting at `0x188`, so any guest address is the applet's
-file offset. The original header remains readable to the guest (for example
-the screen-size fields and applet metadata).
+`format.rs` normalizes the header to 392 bytes. The guest image starts at
+address zero with the payload at `0x188`. The loader checks the MIPS16 table
+signature and relocation bounds before patching any guest pointers.
 
 Screen size selection starts from the frontend override or a 240×320 default,
 clamps against the applet's declared `[min, max]` width/height, and caps both
@@ -97,7 +95,7 @@ factory at the allocator's end-of-region word, and a small CBK file pool.
    inline module path (`c:\<applet stem>.app`, which applets copy and rewrite
    to build companion `.zmr` resource names) and the empty work-directory
    string.
-2. `boot()` sets `SP = STACK_TOP - 0x200`, `R0 = &SIZE_SLOT`,
+2. For ARM, `boot()` sets `SP = STACK_TOP - 0x200`, `R0 = &SIZE_SLOT`,
    `R1 = &API_SLOT`, `LR = trap(root.APPLET_REG_CALLBACK)` and `PC = 0x188`,
    then runs with a 20-million-instruction budget.
 3. The applet's entry stub records its instance size and populates the API
@@ -125,12 +123,25 @@ doubleword transfers), forwarding the remaining instruction stream to the
 crate. Malformed or unsupported encodings become a fault instead of an
 unreachable state, and an instructions budget bounds runaway guest code.
 
-Guest calls use the platform convention: `R0 = this`, `R1 = event/arg1`,
+`mips16.rs` handles a subset of little-endian MIPS16, including extended
+immediates, compact registers and delayed register jumps. Boot and callbacks
+use the same service dispatcher with arguments in `a0–a3`, stack arguments
+starting at `sp + 16`, results in `v0/v1` and the return address in `ra`.
+Unsupported instructions log the opcode and fault the call.
+
+The shell can register a guest MIPS16 global library through slots `0x68`
+(query) and `0x6C` (load). The guest filesystem supplies a container, which
+is relocated into the guest heap. A separate register bank runs its entry
+for up to 4,096 instructions to obtain an object size and method table.
+The machine caches the guest object after validating its methods. No native
+host loader is involved.
+
+ARM guest calls use the platform convention: `R0 = this`, `R1 = event/arg1`,
 `R2/R3 = args`, `R4 = this`; the event loop enters ARM or Thumb according to
 the target address and returns to a stop sentinel. `call_guest` saves the
 caller's SP/CPSR, sets `LR = STOP_ADDRESS`, runs until the sentinel with the
 given budget, then restores SP and CPSR even after a fault so one failed
-callbacks cannot corrupt the next event. A call that does not reach the
+callback cannot corrupt the next event. A call that does not reach the
 sentinel increments the guest-call failure count and is logged.
 
 The stop sentinel is `0x000FF000` inside the blob region. Guest execution

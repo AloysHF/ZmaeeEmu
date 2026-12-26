@@ -58,13 +58,14 @@ $keys = '20:down:25;22:up:25;40:down:25;42:up:25;55:down:14;58:up:14'
 $extended = $keys + ';90:down:25;92:up:25;120:down:25;122:up:25;150:down:25;152:up:25;180:down:25;182:up:25;210:down:25;212:up:25'
 $soft = '20:down:10;22:up:10;60:down:10;62:up:10;100:down:25;102:up:25;140:down:10;142:up:10;180:down:25;182:up:25;210:down:25;212:up:25'
 $recipes = @{
+    Splash   = @{ Frames = 10 }
     Idle     = @{ Frames = 30 }
     Control  = @{ Frames = 75 }
     Keys     = @{ Frames = 75; Keys = $keys }
     Extended = @{ Frames = 240; Keys = $extended }
     Soft     = @{ Frames = 240; Keys = $soft }
 }
-$late = @('00000414', '0000042b', '00000438', '00000439', '0000043f', '00000448',
+$late = @('000003ff', '00000414', '0000042b', '00000438', '00000439', '0000043f', '00000448',
           '0000044a', '0000044c', '00000466', '00000472', '00000474', '0000048a',
           '000004a6', '000004eb', '000004ef')
 $softKeys = @('0000070b', '0000070c', '0000070f', '00000710', '00000712',
@@ -83,6 +84,7 @@ try {
             $mode = 'Keys'
             if ($id -in $using:softKeys) { $mode = 'Soft' }
             if ($id -in $using:late) { $mode = 'Extended' }
+            if ($id -eq '000007cf') { $mode = 'Splash' }
         }
         $recipe = ($using:recipes)[$mode]
         $stage = Join-Path $using:work ([guid]::NewGuid().ToString())

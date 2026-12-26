@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="ZmaeeEmu 用纯 Rust 运行掌盟互娱（ZMAEE）功能机 .app 应用：ARM/Thumb 解释内核、平台服务桥、RGB565 显示与文字、图像解码、存档覆盖层，以及桌面、RetroArch 与浏览器前端。">
+  <meta name="description" content="ZmaeeEmu 用纯 Rust 运行掌盟互娱（ZMAEE）功能机 .app 应用：ARM/Thumb + MIPS16 解释内核、平台服务桥、RGB565 显示与文字、图像解码、存档覆盖层，以及桌面、RetroArch 与浏览器前端。">
   <meta name="theme-color" content="#050b16">
   <title>ZmaeeEmu — 让掌盟互娱应用在桌面与浏览器重生</title>
   <link rel="icon" type="image/png" href="res/logo.png">
@@ -46,7 +46,7 @@
           <img class="hero-banner" src="res/logo-banner.png" alt="ZmaeeEmu logo banner" data-i18n-alt="hero.bannerAlt">
           <span class="kicker">ZMAEE / .APP / PURE RUST</span>
           <h1 data-i18n="hero.title">让掌盟互娱应用<br>在<span class="neon">桌面与浏览器</span>重生</h1>
-          <p class="lead" data-i18n="hero.lead">ZmaeeEmu 直接加载 <strong>.app</strong> 可执行容器，在纯 Rust 的 ARM/Thumb 内核中运行功能机的掌盟互娱（ZMAEE）应用，并补齐它们调用的平台服务：内存与字符串、定时器、图层显示、图像解码和文件系统。</p>
+          <p class="lead" data-i18n="hero.lead">ZmaeeEmu 直接加载 <strong>.app</strong> 可执行容器，在纯 Rust 的 ARM/Thumb + MIPS16 内核中运行功能机的掌盟互娱（ZMAEE）应用，并补齐它们调用的平台服务：内存与字符串、定时器、图层显示、图像解码和文件系统。</p>
           <div class="cta-row">
             <a class="btn btn-play" href="play.html" data-i18n="hero.play">▶ 在线试玩</a>
             <a class="btn btn-primary" href="https://github.com/AloysHF/ZmaeeEmu/releases/latest" target="_blank" rel="noopener" data-i18n="hero.download">下载最新版本</a>
@@ -54,7 +54,7 @@
           </div>
           <ul class="hero-tags">
             <li data-i18n="hero.tag1">纯 Rust 内核</li>
-            <li data-i18n="hero.tag2">ARM/Thumb 解释执行</li>
+            <li data-i18n="hero.tag2">ARM/Thumb + MIPS16 解释执行</li>
             <li data-i18n="hero.tag3">240×320 · RGB565 · 20 fps</li>
           </ul>
         </div>
@@ -113,8 +113,8 @@
       </div>
       <div class="about-grid">
         <div class="about-copy">
-          <p data-i18n="about.p1">掌盟互娱（ZMAEE）应用把原生 <strong>ARM/Thumb</strong> 机器码封装在 <code>.app</code> 容器中：392 字节（<code>0x188</code>）头部之后是位置相关负载，随应用一起分发的还有 <code>res/</code>、<code>data/</code>、资源包和位图/图标等伴随资源。</p>
-          <p data-i18n="about.p2">ZmaeeEmu 按文件偏移把应用映射进来宾内存，从入口 <code>0x188</code> 执行代码，并通过根 API 表与 Shell、文件、显示、图像等服务的 vtable 逐槽位桥接平台行为；同一套核心驱动桌面窗口、RetroArch 核心与浏览器构建。</p>
+          <p data-i18n="about.p1">掌盟互娱（ZMAEE）应用把原生 <strong>ARM/Thumb + MIPS16</strong> 机器码封装在 <code>.app</code> 容器中：392 字节（<code>0x188</code>）标准头部之后是程序代码，随应用一起分发的还有 <code>res/</code>、<code>data/</code>、资源包和位图/图标等伴随资源。</p>
+          <p data-i18n="about.p2">ZmaeeEmu 将应用映射到来宾内存，从入口 <code>0x188</code> 执行代码，并通过根 API 表与 Shell、文件、显示、图像等服务的 vtable 逐槽位桥接平台行为；同一套核心驱动桌面窗口、RetroArch 核心与浏览器构建。</p>
         </div>
         <div class="flow reveal">
           <div class="flow-node">
@@ -124,7 +124,7 @@
           <div class="flow-arrow" aria-hidden="true">▼</div>
           <div class="flow-node">
             <div class="flow-title" data-i18n="flow.2title">.app 应用</div>
-            <div class="flow-sub" data-i18n="flow.2sub">392 字节头 · ARM/Thumb 代码 · 伴随资源</div>
+            <div class="flow-sub" data-i18n="flow.2sub">392 字节头 · ARM/Thumb + MIPS16 代码 · 伴随资源</div>
           </div>
           <div class="flow-arrow" aria-hidden="true">▼</div>
           <div class="flow-node highlight">
@@ -144,7 +144,7 @@
         <div class="stat-item">
           <div class="stat-number"><span data-count="164">164</span></div>
           <div class="stat-label" data-i18n="stats.1label">已测试应用包</div>
-          <div class="stat-sub" data-i18n="stats.1sub">161 个启动 · 136 个四轮均无调用失败</div>
+          <div class="stat-sub" data-i18n="stats.1sub">164 个启动 · 139 个四轮均无调用失败</div>
         </div>
         <div class="stat-item">
           <div class="stat-number"><span data-count="240">240</span><span class="stat-suffix">×320</span></div>
@@ -192,8 +192,8 @@
             </span>
             <span class="feature-index">02</span>
           </div>
-          <h3 data-i18n="f2.title">ARM/Thumb 执行内核</h3>
-          <p data-i18n="f2.desc">纯 Rust 的 ARMv4T 解释器并补全 ARMv5TE 行为（interworking 分支、CLZ、DSP 乘法、双字传输）；每次回调恢复 SP 与状态，故障或指令预算耗尽时干净停机。</p>
+          <h3 data-i18n="f2.title">ARM/Thumb + MIPS16 执行内核</h3>
+          <p data-i18n="f2.desc">支持 ARMv4T、部分 ARMv5TE 扩展和部分小端 MIPS16 指令。内核可以重定位 MIPS16 应用和配套动态库，并限制每次回调执行的指令数。</p>
         </article>
         <article class="feature-card reveal">
           <div class="feature-top">
@@ -299,7 +299,7 @@
           <span class="arch-sub" data-i18n="arch.coreSub">平台无关的模拟器核心</span>
           <div class="arch-chips">
             <span class="chip" data-i18n="chip.format">.app 容器</span>
-            <span class="chip">cpu · ARM/Thumb</span>
+            <span class="chip">cpu · ARM/Thumb + MIPS16</span>
             <span class="chip" data-i18n="chip.machine">machine · 服务分发</span>
             <span class="chip">gfx · <span data-i18n="chip.gfx">图层与文字</span></span>
             <span class="chip">image · <span data-i18n="chip.image">解码</span></span>

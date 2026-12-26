@@ -17,10 +17,9 @@
 </p>
 
 ZmaeeEmu is a Rust emulator for ZMAEE (掌盟互娱) feature-phone `.app`
-applications. An applet is native ARM/Thumb machine code inside a 392-byte
-(`0x188`) header container, shipped with companion resource directories
-(`res/`, `data/`, resource packs and bitmap/icon files). ZmaeeEmu maps the
-applet at its file offsets, executes it through a pure-Rust ARM core, and
+applications. An applet contains native ARM/Thumb or MIPS16 code and usually
+ships with resources such as `res/`, `data/`, resource packs and bitmap
+files. ZmaeeEmu executes guest code in pure Rust and
 bridges the phone platform services it calls through the platform API table
 and service vtables: guest memory, string and math helpers, timers and
 callbacks, a save-overlaying guest filesystem, layered RGB565 display,
@@ -31,9 +30,9 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
 
 ## Status
 
-> **Experimental (version 0.1.0).** Of 164 tested packages, 161 registered
-> an event handler and 136 completed four scripted runs without guest-call
-> failures. Of those 136, 23 showed only solid colours. Paired input tests
+> **Experimental (version 0.1.0).** All 164 tested packages registered
+> an event handler and 139 completed four scripted runs without guest-call
+> failures. Of those 139, 24 showed only solid colours. Paired input tests
 > verified specific gameplay actions in seven titles.
 > Compatibility is still incomplete: rendering, text layout and resource issues
 > remain on several titles, and audio and save states are not implemented.
@@ -44,15 +43,15 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
 
 ### Implemented
 
-- **`.app` container parsing** — 392-byte header validation, applet metadata,
-  declared screen range, and a position-dependent payload mapped so guest
-  addresses equal file offsets (`0x188` entry point). The original header is
-  retained in guest memory.
+- **`.app` container parsing** — standard and padded headers, applet metadata,
+  declared screen range and a normalized guest entry point at `0x188`.
 - **ARM/Thumb execution** — pure-Rust ARM core (`armv4t_emu`) extended with
   ARMv5TE completion in `cpu.rs` (interworking branches, CLZ, DSP multiplies,
   doubleword transfers). Guest callbacks start in the instruction set selected
   by their target address, restore SP/status after each call, and stop cleanly
   on faults or exhausted instruction budgets.
+- **MIPS16 execution** — partial little-endian instruction support, guest
+  relocation, platform imports and guest global library registration.
 - **Platform service bridge** — root API table at `0x800000` and vtable traps
   for Shell, FileManager/IFile, Display, IImage/IBitmap, Surface and CBK
   resources. Covers the guest heap, UTF-8/UCS-2 conversion, string-object and
@@ -181,6 +180,7 @@ crates/
 │       ├── format.rs        # .app header parsing, validation and screen selection
 │       ├── mem.rs           # Checked sparse guest memory regions
 │       ├── cpu.rs           # ARM/Thumb wrapper and ARMv5TE completion
+│       ├── mips16.rs        # MIPS16 interpreter and guest relocation
 │       ├── consts.rs        # Guest memory map and service object addresses
 │       ├── plat.rs          # Root table / vtable layouts, trap mapping, slot names
 │       ├── machine.rs       # Boot handshake, service dispatch, timers, input, frames

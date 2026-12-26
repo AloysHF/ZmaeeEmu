@@ -1,8 +1,7 @@
 //! `.app` container parsing.
 //!
-//! A ZMAEE application is a fixed 0x188-byte header followed by an ARM code
-//! payload. The payload is position-dependent: its absolute addresses equal
-//! the file offsets, so the guest image is the payload bytes as-is.
+//! Normalize the container header to 0x188 bytes before mapping the native
+//! payload. Architecture-specific relocation happens in guest memory.
 
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -44,8 +43,7 @@ pub struct AppPackage {
     pub max_w: u32,
     pub max_h: u32,
     pub unknown_0x184: u32,
-    /// Raw header bytes, kept so the guest image can be built with the same
-    /// layout the firmware uses: guest address == file offset.
+    /// Normalized header bytes for the guest image.
     pub header: Vec<u8>,
     pub payload: Vec<u8>,
 }
@@ -70,12 +68,27 @@ impl AppPackage {
         Self::from_bytes(path, data)
     }
 
-    pub fn from_bytes(path: &Path, data: Vec<u8>) -> Result<Self, AppError> {
+    pub fn from_bytes(path: &Path, mut data: Vec<u8>) -> Result<Self, AppError> {
         if data.len() < HEADER_SIZE {
             return Err(AppError::TooShort(data.len()));
         }
+        let payload_size = le32(&data, 0x00C);
+        // Some containers have two extra reserved bytes before the UID.
+        // Require both displaced metadata and a displaced ARM branch. Normal
+        // packages may have trailing data, so length alone is insufficient.
+        if data.len() - HEADER_SIZE == (payload_size as usize).saturating_add(2)
+            && payload_size >= 4
+            && data[0x74..0x76] == [0, 0]
+            && le32(&data, 0x98) > 216
+            && le32(&data, 0x9a) <= 216
+            && le32(&data, 0x174) > 1024
+            && (1..=1024).contains(&le32(&data, 0x176))
+            && data[HEADER_SIZE + 3] != 0xea
+            && data[HEADER_SIZE + 5] == 0xea
+        {
+            data.drain(0x74..0x76);
+        }
         let h = &data[..HEADER_SIZE];
-        let payload_size = le32(h, 0x00C);
         let available = (data.len() - HEADER_SIZE) as u32;
         if payload_size > available {
             return Err(AppError::PayloadTruncated {
@@ -111,6 +124,12 @@ impl AppPackage {
             header: h.to_vec(),
             payload: data[HEADER_SIZE..HEADER_SIZE + payload_size as usize].to_vec(),
         })
+    }
+
+    pub(crate) fn got_offset(&self) -> usize {
+        self.header
+            .get(0x10..0x14)
+            .map_or(0, |bytes| le32(bytes, 0) as usize)
     }
 
     /// Directory that holds the applet and its companion resource files.
@@ -162,5 +181,35 @@ impl std::fmt::Display for AppPackage {
             self.max_w,
             self.max_h
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn padded_reserved_area_keeps_arm_entry_and_screen_aligned() {
+        let mut bytes = vec![0; HEADER_SIZE];
+        bytes[12..16].copy_from_slice(&8u32.to_le_bytes());
+        bytes[20..24].copy_from_slice(b"Test");
+        bytes[0x74] = 7;
+        bytes[0x98] = 12;
+        bytes[0x174] = 128;
+        bytes[0x178] = 160;
+        bytes[0x17c..0x180].copy_from_slice(&480u32.to_le_bytes());
+        bytes[0x180..0x184].copy_from_slice(&640u32.to_le_bytes());
+        bytes.extend(0xea00_0000u32.to_le_bytes());
+        bytes.extend(0xe1a0_0000u32.to_le_bytes());
+        let mut padded = bytes.clone();
+        padded.splice(0x74..0x74, [0, 0]);
+        let path = Path::new("test.app");
+        let fixed = AppPackage::from_bytes(path, padded).unwrap();
+        assert_eq!(fixed.screen_size(None), (240, 320));
+        assert_eq!(fixed.header, bytes[..HEADER_SIZE]);
+        assert_eq!(fixed.payload, bytes[HEADER_SIZE..]);
+        bytes.extend([0, 0]);
+        let normal = AppPackage::from_bytes(path, bytes).unwrap();
+        assert_eq!(normal.payload, fixed.payload);
     }
 }

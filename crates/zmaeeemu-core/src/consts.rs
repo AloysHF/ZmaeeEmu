@@ -1,8 +1,7 @@
 //! Guest memory map and platform constants.
 //!
-//! ZMAEE applets are position-dependent: the guest's absolute address equals
-//! the `.app` payload's file offset, so the blob is mapped at base 0 and the
-//! entry point is `0x188`. Everything else is a fixed service region.
+//! The normalized applet maps at base 0 with its entry at `0x188`.
+//! Position-independent code is relocated before the boot handshake.
 
 /// Payload mapping.
 pub const BLOB_BASE: u32 = 0x0000_0000;

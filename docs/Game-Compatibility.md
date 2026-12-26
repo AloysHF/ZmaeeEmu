@@ -1,8 +1,8 @@
 # Game Compatibility
 
-The Windows x64 release build at `c786c94` registered an event handler for
-**161 of 164 packages**. Of those, **136** finished all four baseline runs
-with zero failed guest calls. That includes **23** that showed only a solid
+The Windows x64 release build registered an event handler for
+**all 164 packages**. Of those, **139** finished all four baseline runs
+with zero failed guest calls. That includes **24** that showed only a solid
 colour. The tests cover 157 main applications and 7 packages under `theme/`,
 including utilities and platform components.
 
@@ -11,11 +11,10 @@ including utilities and platform components.
 | Status | Packages | Evidence |
 | --- | ---: | --- |
 | [Gameplay](#gameplay) | 7 | Paired runs verify a specific in-game action, such as steering or revealing a tile. |
-| [Input response](#input-response) | 91 | Scripted input visibly changes a menu, prompt or scene. In-game control remains unverified. |
+| [Input response](#input-response) | 93 | Scripted input visibly changes a menu, prompt or scene. In-game control remains unverified. |
 | [Display only](#display-only) | 15 | The frame contains visible detail, sometimes only fragments. No clear input response verified. |
-| [Single colour](#single-colour) | 23 | All four final frames are solid white or black despite zero failed calls. |
+| [Single colour](#single-colour) | 24 | All four final frames are solid white or black despite zero failed calls. |
 | [Call failures](#call-failures) | 25 | A handler registered, but one or more guest calls failed in at least one run. |
-| [No boot](#no-boot) | 3 | The boot handshake did not register a handler. |
 
 These categories are exclusive. Execution failures take priority over visible
 progress. The first three rows require zero failed calls across the four
@@ -37,23 +36,24 @@ contains more than one colour, including any rendering artifacts.
 
 | Profile | Frames | Input | Booted | Clean | Varied | Clean and varied |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| Idle | 30 | None | 161 | 145 | 119 | 118 |
-| Control | 75 | None | 161 | 145 | 120 | 119 |
-| Keys | 75 | OK twice, then Down | 161 | 138 | 122 | 115 |
-| Extended | 240 | Keys, then five more OK presses | 161 | 136 | 122 | 113 |
+| Idle | 30 | None | 164 | 148 | 121 | 120 |
+| Control | 75 | None | 164 | 148 | 122 | 121 |
+| Keys | 75 | OK twice, then Down | 164 | 141 | 124 | 117 |
+| Extended | 240 | Keys, then five more OK presses | 164 | 139 | 124 | 115 |
 
-The Control and Keys frames differed for 98 packages. The ratings use
+The Control and Keys frames differed for 100 packages. The ratings use
 visual comparisons of the screens and targeted replays. Animation or a
 different pixel count alone does not establish interaction.
 
 ## Application list
 
 Rows use the name from the package header and the package filename. Display
-sizes are the actual output dimensions in pixels. The 120 thumbnails link
+sizes are the actual output dimensions in pixels. The 122 thumbnails link
 to native-size emulator frames. Theme rows include the path under `theme/`.
 The label below each image identifies the replay. **Soft** uses the left
-soft key to get past sound prompts in several titles. The gallery omits
-solid frames, failed boots and two other captures identified below.
+soft key to get past sound prompts in several titles. **Splash** captures the launch
+screen at frame 10 before the login form appears. The gallery omits solid
+frames and two other captures identified below.
 
 ### Gameplay
 
@@ -76,6 +76,7 @@ solid frames, failed boots and two other captures identified below.
 | 四级单词 | `000003f7.app` | 14 | 240×320 | [<img src="images/catalog/000003f7.png" width="120" alt="四级单词 (Keys)">](images/catalog/000003f7.png)<br>Keys | The word index advances. Extended shows the English term and phonetics. |
 | 猛男下楼 | `000003f8.app` | 26 | 240×320 | [<img src="images/catalog/000003f8.png" width="120" alt="猛男下楼 (Keys)">](images/catalog/000003f8.png)<br>Keys | New game opens the platform stage with hearts and a falling character. |
 | 称骨预测 | `000003f9.app` | 20 | 240×320 | [<img src="images/catalog/000003f9.png" width="120" alt="称骨预测 (Keys)">](images/catalog/000003f9.png)<br>Keys | Birth-date form advances to a result page. Extended shows a network confirmation. |
+| 沙滩战车 | `000003ff.app` | 13 | 240×320 | [<img src="images/catalog/000003ff.png" width="120" alt="沙滩战车 (Extended)">](images/catalog/000003ff.png)<br>Extended | OK starts Level 1. Extended shows the vehicle firing on the beach. Steering remains unverified. |
 | QQ跑车 | `00000400.app` | 17 | 240×320 | [<img src="images/catalog/00000400.png" width="120" alt="QQ跑车 (Keys)">](images/catalog/00000400.png)<br>Keys | Title advances to a side-scrolling course with a status bar. |
 | 丛林冒险 | `00000403.app` | 14 | 240×320 | [<img src="images/catalog/00000403.png" width="120" alt="丛林冒险 (Keys)">](images/catalog/00000403.png)<br>Keys | Start menu advances to a forest scene with a character and collectibles. |
 | 经典方块 | `0000040e.app` | 16 | 240×320 | [<img src="images/catalog/0000040e.png" width="120" alt="经典方块 (Keys)">](images/catalog/0000040e.png)<br>Keys | Menu opens the board. The falling piece changes orientation in Extended. |
@@ -162,6 +163,7 @@ solid frames, failed boots and two other captures identified below.
 | 异世香艳录 | `0000071f.app` | 10 | 240×320 | [<img src="images/catalog/0000071f.png" width="120" alt="异世香艳录 (Soft)">](images/catalog/0000071f.png)<br>Soft | Soft keys advance past sound setup to a mode and options menu. |
 | 龙珠之进化 | `00000720.app` | 10 | 240×320 | [<img src="images/catalog/00000720.png" width="120" alt="龙珠之进化 (Soft)">](images/catalog/00000720.png)<br>Soft | Star field advances to two fighters and an action bar. |
 | 计算器 | `000007ca.app` | 13 | 240×320 | [<img src="images/catalog/000007ca.png" width="120" alt="计算器 (Keys)">](images/catalog/000007ca.png)<br>Keys | Down selects subtraction on the calculator display. |
+| 手机ＱＱ | `000007cf.app` | 132 | 240×320 | [<img src="images/catalog/000007cf.png" width="120" alt="手机ＱＱ (Splash)">](images/catalog/000007cf.png)<br>Splash | The MIPS16 applet loads its guest library. Down moves focus from account to password. Login untested. |
 
 ### Display only
 
@@ -206,6 +208,7 @@ solid frames, failed boots and two other captures identified below.
 | 书客阅读 | `0000050c.app` | 33 | 240×320 | White at all four checkpoints. |
 | 掌盟下载器 | `00001388.app` | 63 | 240×320 | White at all four checkpoints. |
 | 账户中心 | `00001389.app` | 28 | 240×320 | White at all four checkpoints. |
+| 评论中心 | `0000138a.app` | 21 | 240×320 | The MIPS16 standalone event handler returns immediately. All four frames are white. The host-provided interface is unavailable. |
 | 锁屏大厅 | `theme/00000002/00000002.app` | 28 | 240×320 | White at all four checkpoints. |
 | 壁纸大厅 | `theme/00000003/00000003.app` | 30 | 240×320 | White at all four checkpoints. |
 | 妄撮美女 | `theme/00000bb9/00000bb9.app` | 19 | 240×400 | White at all four checkpoints. |
@@ -243,17 +246,6 @@ A value of zero means the run finished without a recorded guest call failure.
 | 泡泡猎人 | `00000734.app` | 10 | 240×320 | 16 / 38 / 38 / 121 | — | Black at all four checkpoints. |
 | 有声小说 | `00001b62.app` | 12 | 240×320 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
 | 曲苑汇听 | `00001b63.app` | 11 | 240×320 | 1 / 1 / 1 / 1 | — | White at all four checkpoints. |
-
-### No boot
-
-These packages returned no final frame. The failure identifies the stop
-point only. It does not establish whether the package or emulator is at fault.
-
-| Application | Package | Version | Observation |
-| --- | --- | --- | --- |
-| 沙滩战车 | `000003ff.app` | 13 | No handler registered. PC reached `0x8` during boot. |
-| 手机ＱＱ | `000007cf.app` | 132 | No handler registered. PC reached `0x8` during boot. |
-| 评论中心 | `0000138a.app` | 21 | No handler registered. PC reached `0x8` during boot. |
 
 ## Reproducing the batch runs
 
