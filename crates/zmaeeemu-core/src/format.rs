@@ -188,6 +188,63 @@ impl AppPackage {
         })
     }
 
+    /// A dual-registration ARM image can start at a diagnostic front end.
+    /// Require two complete stubs and a literal resolving back into the
+    /// second code section. Leave ordinary and ambiguous images alone.
+    pub(crate) fn entry(&self) -> u32 {
+        use crate::consts::APPLET_ENTRY_OFF as base;
+        let d = &self.payload;
+        if self.got_offset() != 0
+            || d.len() < 32
+            || d[3] != 0xea
+            || d.len() > crate::consts::BLOB_SIZE as usize
+        {
+            return base;
+        }
+        let first = 8 + (le32(d, 0) as usize & 0xffffff) * 4;
+        let registration = |i: usize| {
+            le32(d, i) & 0xffff_f000 == 0xe3a0_2000
+                && le32(d, i + 4) == 0xe580_2000
+                && le32(d, i + 8) == 0xe3a0_0000
+                && le32(d, i + 12) == 0xe581_0000
+                && le32(d, i + 16) == 0xe581_0004
+        };
+        if first + 32 > d.len()
+            || !registration(first)
+            || le32(d, first + 20) & 0xffff_f000 != 0xe24f_0000
+            || le32(d, first + 24) != 0xe581_0008
+            || le32(d, first + 28) != 0xe12f_ff1e
+        {
+            return base;
+        }
+        let mut result = None;
+        for i in (first + 32..=d.len().saturating_sub(36)).step_by(4) {
+            if !registration(i)
+                || le32(d, i + 20) & 0xffff_f000 != 0xe59f_0000
+                || le32(d, i + 24) != 0xe08f_0000
+                || le32(d, i + 28) != 0xe581_0008
+                || le32(d, i + 32) != 0xe12f_ff1e
+            {
+                continue;
+            }
+            let pool = i + 28 + (le32(d, i + 20) as usize & 0xfff);
+            if pool < i + 36 || pool + 4 > d.len() || !pool.is_multiple_of(4) {
+                continue;
+            }
+            let handler = (i as u32 + 32).wrapping_add(le32(d, pool)) as usize;
+            if !(first + 32..i).contains(&handler)
+                || !handler.is_multiple_of(4)
+                || le32(d, handler) >> 16 != 0xe92d
+            {
+                continue;
+            }
+            if result.replace(i).is_some() {
+                return base;
+            }
+        }
+        result.map_or(base, |i| base + i as u32)
+    }
+
     pub(crate) fn got_offset(&self) -> usize {
         self.header
             .get(0x10..0x14)

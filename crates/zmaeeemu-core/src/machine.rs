@@ -14,6 +14,8 @@ use crate::image::{looks_like_image, ImageStore};
 use crate::mem::GuestMem;
 use crate::plat::{self, callback, root};
 
+mod hosted;
+
 struct GuestLibrary {
     table_size: u32,
     object: u32,
@@ -141,6 +143,7 @@ pub struct ZmaeeMachine {
     images: ImageStore,
     instance: u32,
     handler: u32,
+    hosted: Option<hosted::Host>,
     registered_loop: u32,
     stage: u8,
     shell_timers: Vec<ShellTimer>,
@@ -201,6 +204,7 @@ impl ZmaeeMachine {
             images: ImageStore::new(),
             instance: 0,
             handler: 0,
+            hosted: None,
             registered_loop: 0,
             stage: 0,
             shell_timers: Vec::new(),
@@ -375,7 +379,7 @@ impl ZmaeeMachine {
             reg::LR,
             plat::trap(ROOT_TABLE_ADDR + root::APPLET_REG_CALLBACK),
         );
-        self.set_reg(reg::PC, APPLET_ENTRY_OFF);
+        self.set_reg(reg::PC, self.app.entry());
         self.run(20_000_000);
         self.booted = self.handler != 0;
         if !self.booted {
@@ -594,6 +598,9 @@ impl ZmaeeMachine {
     }
 
     fn service(&mut self, slot: u32) -> TrapResult {
+        if self.hosted.is_some() && (plat::host::BASE..plat::host::END).contains(&slot) {
+            return self.host_service(slot);
+        }
         // Root API table.
         if (ROOT_TABLE_ADDR..ROOT_TABLE_ADDR + 0x2000).contains(&slot) {
             let off = slot - ROOT_TABLE_ADDR;
@@ -866,20 +873,38 @@ impl ZmaeeMachine {
             }
             root::SPRINTF => {
                 let fmt = self.mem.read_cstr(r1, 512).unwrap_or_default();
-                // The guest passes a count followed by eight-byte argument slots.
+                // ARM passes a count followed by eight-byte argument slots.
                 let count = if r2 == 0 {
                     0
                 } else {
                     self.mem.read_u32(r2).unwrap_or(0)
                 };
-                let args = (0..count).map(|index| {
+                let mut args = (0..count).map(|index| {
                     let addr = r2
                         .wrapping_add(root::FORMAT_ARGS_COUNT_SIZE + index * root::FORMAT_ARG_SIZE);
                     let low = self.mem.read_u32(addr).unwrap_or(0);
                     let high = self.mem.read_u32(addr.wrapping_add(4)).unwrap_or(0);
                     (u64::from(high) << 32) | u64::from(low)
                 });
-                let out = self.format(&fmt, args);
+                // O32 passes a va_list of words, with doubles aligned to eight bytes.
+                let out = if self.mips.is_some() && r2 != 0 {
+                    let mut ptr = r2;
+                    self.format(&fmt, |kind| {
+                        if kind == 'f' {
+                            ptr = ptr.wrapping_add(7) & !7;
+                        }
+                        let lo = self.mem.read_u32(ptr).ok()?;
+                        ptr = ptr.wrapping_add(4);
+                        if kind != 'f' {
+                            return Some(u64::from(lo));
+                        }
+                        let hi = self.mem.read_u32(ptr).ok()?;
+                        ptr = ptr.wrapping_add(4);
+                        Some(u64::from(hi) << 32 | u64::from(lo))
+                    })
+                } else {
+                    self.format(&fmt, |_| args.next())
+                };
                 let _ = self.mem.write(r0, out.as_bytes());
                 let _ = self.mem.write_u8(r0 + out.len() as u32, 0);
                 TrapResult::value(out.len() as u32)
@@ -983,7 +1008,7 @@ impl ZmaeeMachine {
                     plat::trap(ROOT_TABLE_ADDR + root::ENTER_EVENT_LOOP)
                 };
                 self.set_reg(reg::LR, target);
-                TrapResult::jump(APPLET_ENTRY_OFF)
+                TrapResult::jump(self.app.entry())
             }
             root::ENTER_EVENT_LOOP => self.enter_event_loop(),
             root::X68C => TrapResult::value(0),
@@ -1005,15 +1030,21 @@ impl ZmaeeMachine {
             } else {
                 size
             };
-            let blk = self.heap_alloc(size + 32);
+            let component = self.component_exports(handler);
+            let (exports, table_size) = if component.is_some() {
+                (plat::host::EXPORT_SIZE, 32)
+            } else {
+                (12, 16)
+            };
+            let blk = self.heap_alloc(size + table_size + 16);
             if blk == 0 {
                 return TrapResult::stop();
             }
-            for i in 0..3 {
+            for i in 0..exports / 4 {
                 let v = self.mem.read_u32(API_SLOT + i * 4).unwrap_or(0);
                 let _ = self.mem.write_u32(blk + i * 4, v);
             }
-            let instance = blk + 16;
+            let instance = blk + table_size;
             let _ = self.mem.write_u32(instance, blk);
             let fname = self
                 .app
@@ -1021,15 +1052,20 @@ impl ZmaeeMachine {
                 .file_name()
                 .map(|s| s.to_string_lossy().to_string())
                 .unwrap_or_default();
-            let _ = self.mem.write(instance + 4, fname.as_bytes());
-            let _ = self.mem.write_u8(instance + 4 + fname.len() as u32, 0);
+            let name_len = fname.len().min(size.saturating_sub(5) as usize).min(63);
+            let _ = self.mem.write(instance + 4, &fname.as_bytes()[..name_len]);
+            let _ = self.mem.write_u8(instance + 4 + name_len as u32, 0);
             self.instance = instance;
             self.handler = handler;
             self.stage = 1;
             log::info!("instance={instance:#x} size={size} handler={handler:#x}");
             // Event convention: r0=this, r1=evt, r2=x, r3=context, r4=this.
             // APP_CMD_INIT hands the applet a zeroed context block in r3.
-            self.call_guest(handler, instance, 0, 0, INIT_CTX, CALLBACK_BUDGET);
+            if let Some((configure, dispatch)) = component {
+                self.start_component(configure, dispatch);
+            } else {
+                self.call_guest(handler, instance, 0, 0, INIT_CTX, CALLBACK_BUDGET);
+            }
             // The guest returns to the loop trap.
             return TrapResult::jump(plat::trap(ROOT_TABLE_ADDR + root::ENTER_EVENT_LOOP));
         }
@@ -1223,6 +1259,7 @@ impl ZmaeeMachine {
                 InputEvent::TouchMove(x, y) => (11, x, y),
             };
             self.call_guest(self.handler, self.instance, cmd, a, b, SCENE_BUDGET);
+            self.refresh_component();
             if self.stage >= 2 {
                 self.stage = 2;
             }
@@ -2228,7 +2265,7 @@ impl ZmaeeMachine {
         String::new()
     }
 
-    fn format(&self, fmt: &str, mut args: impl Iterator<Item = u64>) -> String {
+    fn format(&self, fmt: &str, mut args: impl FnMut(char) -> Option<u64>) -> String {
         let mut out = String::new();
         let mut chars = fmt.chars().peekable();
         while let Some(c) = chars.next() {
@@ -2256,7 +2293,7 @@ impl ZmaeeMachine {
                 out.push(kind);
                 continue;
             }
-            let value = args.next().unwrap_or(0);
+            let value = args(kind).unwrap_or(0);
             let arg = value as u32;
             match kind {
                 'd' | 'i' => out.push_str(&(arg as i32).to_string()),
@@ -2422,7 +2459,120 @@ mod tests {
         assert_eq!(m.mem.read_u32(SIZE_SLOT), Ok(G_SHELL_ADDR));
     }
 
-    fn test_machine() -> ZmaeeMachine {
+    fn install_code(m: &mut ZmaeeMachine, words: &[u32]) {
+        let bytes: Vec<_> = words.iter().flat_map(|op| op.to_le_bytes()).collect();
+        m.mem.write_unsuppressed(APPLET_ENTRY_OFF, &bytes).unwrap();
+        m.app.payload_size = bytes.len() as u32;
+        m.app.payload = bytes;
+    }
+
+    #[test]
+    fn dual_registration_runs_the_embedded_handler_on_both_boot_passes() {
+        let mut m = test_machine();
+        // Branch to a local registration with an inert handler, followed by
+        // a separate registration whose handler stores the latest event.
+        let words = [
+            0xea000000,
+            0xe12fff1e,
+            0xe3a02060,
+            0xe5802000,
+            0xe3a00000,
+            0xe5810000,
+            0xe5810004,
+            0xe24f0020,
+            0xe5810008,
+            0xe12fff1e,
+            0xe92d4010,
+            0xe5801018,
+            0xe8bd8010,
+            0xe3a02048,
+            0xe5802000,
+            0xe3a00000,
+            0xe5810000,
+            0xe5810004,
+            0xe59f0008,
+            0xe08f0000,
+            0xe5810008,
+            0xe12fff1e,
+            (-44i32) as u32,
+        ];
+        install_code(&mut m, &words);
+        m.boot().unwrap();
+        assert_eq!(m.mem.read_u32(m.instance + 24), Ok(3));
+        assert_eq!(m.bad_calls, 0);
+        // Out-of-section references must retain the declared entry.
+        install_code(&mut m, &words[..22]);
+        assert_eq!(m.app.entry(), APPLET_ENTRY_OFF);
+        let mut bad = words;
+        bad[22] = (-80i32) as u32;
+        install_code(&mut m, &bad);
+        assert_eq!(m.app.entry(), APPLET_ENTRY_OFF);
+    }
+
+    #[test]
+    fn component_registers_callbacks_before_dispatching_events() {
+        let mut m = test_machine();
+        install_code(
+            &mut m,
+            &[
+                0xe3a00000, 0xe12fff1e, 0xe5801010, 0xe12fff1e, // configure: save callbacks
+                0xe5801014, 0xe12fff1e,
+            ],
+        ); // dispatch: save event
+        let entry = APPLET_ENTRY_OFF;
+        m.set_reg(reg::SP, STACK_TOP - STACK_REDZONE);
+        m.mem.write_u32(SIZE_SLOT, 160).unwrap();
+        for (i, off) in [0, 4, 0, 16, 8].into_iter().enumerate() {
+            m.mem
+                .write_u32(API_SLOT + i as u32 * 4, entry + off)
+                .unwrap();
+        }
+        assert!(m.component_exports(entry + 8).is_none());
+        m.enter_event_loop();
+        m.enter_event_loop();
+        let callbacks = m.mem.read_u32(m.instance + 16).unwrap();
+        assert_eq!(m.mem.read_u32(callbacks), Ok(plat::trap(plat::host::UI)));
+        assert_eq!(m.mem.read_u32(m.instance + 20), Ok(3));
+        assert_eq!(m.bad_calls, 0);
+    }
+
+    #[test]
+    fn component_mips_stub_requires_two_valid_host_exports() {
+        let mut m = test_machine();
+        m.mips = Some(crate::mips16::Mips16::default());
+        install_code(&mut m, &[0x6a00_e820; 5]);
+        let stub = APPLET_ENTRY_OFF + 1;
+        for i in 0..5 {
+            m.mem.write_u32(API_SLOT + 4 * i, stub + 4 * i).unwrap();
+        }
+        assert_eq!(m.component_exports(stub + 8), Some((stub + 16, stub + 12)));
+        m.mem
+            .write_u32(API_SLOT + plat::host::CONFIGURE, stub + 20)
+            .unwrap();
+        assert!(m.component_exports(stub + 8).is_none());
+    }
+
+    #[test]
+    fn component_mips_resource_path_reads_o32_arguments() {
+        let mut m = test_machine();
+        m.mips = Some(crate::mips16::Mips16::default());
+        let args = INIT_CTX;
+        m.mem.write_u32(args, args + 32).unwrap();
+        m.mem.write_u32(args + 4, 8).unwrap();
+        m.mem.write(args + 8, &1.5f64.to_le_bytes()).unwrap();
+        m.mem.write(args + 32, b"sample\0").unwrap();
+        m.mem.write(args + 64, b"%s-%d.dat %f\0").unwrap();
+        m.set_reg(0, args + 128);
+        m.set_reg(1, args + 64);
+        m.set_reg(2, args);
+        m.root_service(root::SPRINTF);
+        assert_eq!(
+            m.mem.read_cstr(args + 128, 64).unwrap(),
+            "sample-8.dat 1.500000"
+        );
+    }
+
+    pub(super) fn test_machine() -> ZmaeeMachine {
         let mut header = vec![0; HEADER_SIZE];
         header[0x17c..0x180].copy_from_slice(&240u32.to_le_bytes());
         header[0x180..0x184].copy_from_slice(&320u32.to_le_bytes());
@@ -2702,10 +2852,7 @@ mod tests {
     #[test]
     fn resource_names_keep_leading_hex_zeroes() {
         let m = test_machine();
-        assert_eq!(
-            m.format("%08x/%08X", [0xabc, 0xabc].into_iter()),
-            "00000abc/00000ABC"
-        );
+        assert_eq!(m.format("%08x/%08X", |_| Some(0xabc)), "00000abc/00000ABC");
     }
 
     #[test]

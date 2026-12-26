@@ -97,24 +97,42 @@ factory at the allocator's end-of-region word, and a small CBK file pool.
    to build companion `.zmr` resource names) and the empty work-directory
    string.
 2. For ARM, `boot()` sets `SP = STACK_TOP - 0x200`, `R0 = &SIZE_SLOT`,
-   `R1 = &API_SLOT`, `LR = trap(root.APPLET_REG_CALLBACK)` and `PC = 0x188`,
+   `R1 = &API_SLOT`, `LR = trap(root.APPLET_REG_CALLBACK)` and the
+   [selected entry](Game-File-Formats.md#payload-mapping) in `PC`,
    then runs with a 20-million-instruction budget.
 3. The applet's entry stub records its instance size and populates the API
    vector (`handler` at `API_SLOT + 8`) and returns to the callback trap.
-   `APPLET_REG_CALLBACK` re-enters `0x188` with `LR` pointing at the event
+   `APPLET_REG_CALLBACK` re-enters the same stub with `LR` pointing at the event
    loop the applet registered through root `0x1184`, or at
    `root.ENTER_EVENT_LOOP`.
 4. The event-loop trap runs the three-stage handshake:
-   - stage 0 allocates the instance record (`size + 32` bytes) from the guest
+   - stage 0 allocates the instance record and its API table from the guest
      heap, copies the API words and the applet filename into it, then calls
-     `handler(this, APP_CMD_INIT=0, 0, context, context)`;
-   - stage 1 calls `handler(this, APP_CMD_RESUME=3, 0, 0, 0)`;
+     `handler(this, APP_CMD_INIT=0, 0, context)` for standalone applets
+   - stage 1 calls `handler(this, APP_CMD_RESUME=3, 0, 0)`
    - stage 2 yields back to the host.
 5. Each `run_frame(elapsed_ms)` (50 ms, 20 fps) commits instruction-derived
    time, increments the frame counter, dispatches due timers, delivers queued
    input events to the handler, then re-enters the guest event loop for one
    idle cycle with an 8-million-instruction budget. The frontend then reads
    the presentation surface.
+
+### Hosted components
+
+Some packages expose five methods and return zero immediately from the
+standalone handler. When all five pointers target guest code and the ARM
+or MIPS16 return stub matches, the machine calls the configuration method
+at API offset `+16` with a 100-byte callback table and a guest directory.
+It sends initialization, resume and input to the dispatch method at
+`+12`. Regular applets still receive events through `+8`.
+
+The component host supplies display and UI callbacks. It reads the
+compiled window layout from guest memory, renders labels and soft keys
+and calls guest code to measure and paint custom list rows. The guest
+forwards key masks to the UI service for focus changes and popup menus.
+Layout, colours and input handling are approximate. Only the initial
+window is supported. Additional dialogs and unsupported services are
+recorded as diagnostics. No account, network or billing session is created.
 
 ## CPU and callbacks
 
@@ -172,8 +190,8 @@ passing.
   `strcmp`, `strncmp`, `str_ctor`/`strcpy`, `strncpy`, `strncat`, `strlen`,
   `strchr`, `strpbrk`, `strstr`,
   `wcslen`) with support for both platform string objects and raw C strings,
-  UTF-8↔UCS-2 conversion honouring source/limit lengths, `sprintf` over the
-  guest argument-record layout, `atoi`/`atof`, floating-point math, RNG,
+  UTF-8↔UCS-2 conversion honouring source/limit lengths, `sprintf` over counted
+  ARM argument records or a MIPS O32 word list with aligned doubles, `atoi`/`atof`, floating-point math, RNG,
   repeating timers, callback record lookup (`0x154`), event-loop registration
   (`0x1184`) and the event-loop callback itself (`0x118C`/`0x1180`).
 - **Shell** — add/release, `CreateInstance` for file manager, network,

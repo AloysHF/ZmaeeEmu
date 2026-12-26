@@ -56,8 +56,15 @@ and optionally the companion directory layout (`--dir`).
   The final word counts the preceding pairs of byte offsets and lengths
   identifying additional pointer ranges. These ranges must be word aligned
   and entirely before the table.
-- Execution starts at `0x188` with the platform boot registers described in
-  [Architecture](architecture.md#boot-flow).
+- Execution normally starts at `0x188` with the platform boot registers
+  described in [Architecture](architecture.md#boot-flow). Some ARM images
+  contain both a diagnostic entry and an embedded application. The loader
+  recognizes two registration stubs with null reference methods, the first
+  using a local handler and the second resolving its handler through a
+  PC-relative literal. It selects the second stub only when the target is
+  aligned, starts with an ARM register save and lies between the two stubs.
+  Missing or ambiguous matches keep the original entry. The file and mapped
+  instructions remain unchanged.
 
 ## Screen size selection
 

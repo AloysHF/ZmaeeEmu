@@ -32,8 +32,8 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
 
 > **Experimental (version 0.1.0).** All 164 tested packages registered
 > an event handler and completed four scripted runs without guest-call
-> failures. Three showed only solid colours. Paired input tests verified
-> specific gameplay actions in ten titles.
+> failures. Each produced a non-uniform frame in at least one run.
+> Paired input tests verified specific gameplay actions in ten titles.
 > Compatibility is still incomplete: rendering, text layout and resource issues
 > remain on several titles, and audio and save states are not implemented.
 > See [Game Compatibility](docs/Game-Compatibility.md) for per-title
@@ -44,7 +44,8 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
 ### Implemented
 
 - **`.app` container parsing** — standard and padded headers, applet metadata,
-  declared screen range and a normalized guest entry point at `0x188`.
+  declared screen range, payload mapping at `0x188` and detection of dual
+  ARM registration stubs.
 - **ARM/Thumb execution** — pure-Rust ARM core (`armv4t_emu`) extended with
   ARMv5TE completion in `cpu.rs` (interworking branches, CLZ, DSP multiplies,
   doubleword transfers). Guest callbacks start in the instruction set selected
@@ -59,6 +60,9 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
   one-shot and repeating timers, callback records, display layers, text,
   blits and image decoding. Unknown slots are recorded and counted; no host
   DLL is loaded.
+- **Hosted components** — partial support for offline ARM and MIPS16
+  component windows, guest-drawn lists and soft-key menus. Account sessions,
+  online content and transactions are unavailable.
 - **Display and text** — RGB565 presentation over guest-resident layers (16
   layer slots), `Update`/`UpdateEx` region compositing with guest-selected
   layer order, rect/line/pixel/fill operations, clipping, embedded 16-pixel

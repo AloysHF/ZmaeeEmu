@@ -30,6 +30,49 @@ pub(crate) const MIPS_MEMCPY: u32 = 0x417;
 pub(crate) const MIPS_IMPORT: u32 = 0xf000_0000;
 pub const ROOT_TABLE_SIZE: u32 = 0x2000;
 
+/// Five-method component and the two callback tables provided by its host.
+pub(crate) mod host {
+    use super::SHIM_BASE;
+    pub const DISPATCH: u32 = 12;
+    pub const CONFIGURE: u32 = 16;
+    pub const EXPORT_SIZE: u32 = 20;
+    pub const CALLBACK_SIZE: u32 = 100;
+    pub const BASE: u32 = SHIM_BASE + 0x3000;
+    pub const UI: u32 = BASE;
+    pub const DISPLAY: u32 = BASE + 4;
+    pub const TEXT: u32 = BASE + 0x40;
+    pub const ROW: u32 = BASE + 0x60;
+    pub const UI_TABLE: u32 = BASE + 0x400;
+    pub const END: u32 = UI_TABLE + 0x400;
+    pub const APPEND: u32 = UI_TABLE + 0x20;
+    pub const FIND: u32 = UI_TABLE + 0x8c;
+    pub const GET_CONTEXT: u32 = UI_TABLE + 0xd8;
+    pub const SET_CONTEXT: u32 = UI_TABLE + 0xdc;
+    pub const WINDOW: u32 = UI_TABLE + 0xfc;
+    pub const INPUT: u32 = UI_TABLE + 0x118;
+    pub const HEADER: u32 = BASE + 0x14;
+    pub const KEY_DOWN: u32 = 10;
+    pub const KEY_UP: u32 = 11;
+    pub const CURRENT: u32 = UI_TABLE + 0xec;
+    pub const LOOKUP: u32 = UI_TABLE + 0x134;
+
+    pub const ROW_SIZE: u32 = 0x38;
+    pub const FOCUS: u32 = 2;
+    pub const CUSTOM_DRAW: u32 = 0x80;
+    pub const WIDGET_SIZE: u32 = 0x80;
+    pub const FLAGS: u32 = 4;
+    pub const KIND: u32 = 8;
+    pub const NAME: u32 = 12;
+    pub const LABEL: u32 = 16;
+    pub const BOUNDS: u32 = 20;
+    pub const PAINT: u32 = 0x20;
+    pub const MEASURE: u32 = 0x24;
+    pub const EVENT_DATA: u32 = 4;
+    pub const CREATE: u32 = 2;
+    pub const DRAW: u32 = 4;
+    pub const OWNER_DRAW: u32 = 13;
+}
+
 pub mod callback {
     pub const CONTEXT: u32 = 0x48;
     pub const UI_LIBRARY: u32 = 0x5c;
@@ -128,6 +171,7 @@ pub mod zip {
 }
 
 pub mod layer {
+    pub const CLIP_RECT: u32 = 0x14;
     pub const X: u32 = 4;
     pub const Y: u32 = 8;
     pub const KEY_ENABLED: u32 = 0x2c;

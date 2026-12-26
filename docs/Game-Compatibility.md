@@ -2,8 +2,8 @@
 
 All **164 packages** registered an event handler and completed all four
 scripted runs with **zero failed guest calls** on Windows x64 (release).
-Of these, **161** showed multiple colours in at least one final frame
-and **3** showed only solid colours. The tests cover 157 main applications
+All 164 produced a multi-colour final frame in the 240-frame Extended
+run. The tests cover 157 main applications
 and 7 packages under `theme/`, including utilities and platform components.
 
 [Application list](#application-list) · [Baseline runs](#baseline-runs) ·
@@ -16,9 +16,8 @@ and 7 packages under `theme/`, including utilities and platform components.
 Each package has one status. Select a status to jump to its first entry.
 
 - **[Gameplay](#gameplay) (10)** — Paired runs verify an in-game action such as steering or revealing a tile.
-- **[Input response](#input-response) (127)** — Input changes a menu, prompt or scene. In-game control remains unverified.
+- **[Input response](#input-response) (130)** — Input changes a menu, prompt or scene. In-game control remains unverified.
 - **[Display only](#display-only) (24)** — Some detail appears, but input has no confirmed effect.
-- **[Single colour](#single-colour) (3)** — All four final frames are solid white or black.
 
 Some services remain unimplemented and graphics can render incorrectly.
 Full playthroughs and online services are untested.
@@ -28,9 +27,10 @@ Full playthroughs and online services are untested.
 Application names come from the package headers. **Display** gives the
 output size in pixels.
 
-Select any of the 154 thumbnails for the full frame. The label identifies
+Select any of the 157 thumbnails for the full frame. The label identifies
 the replay. **Soft** uses the left soft key to pass sound prompts. **Splash**
-captures frame 10 before the login form appears. A dash marks a solid frame.
+captures frame 10 before the login form appears. **Menu** presses the left
+soft key and then Down.
 Seven captures are marked **Withheld** because they contain prefilled account
 information or sensitive content.
 
@@ -126,6 +126,7 @@ information or sensitive content.
 | 企鹅吃鱼 | Input response | `000004c8.app` | 12 | 320×480 | [<img src="images/catalog/000004c8.png" width="120" alt="企鹅吃鱼 (Keys)">](images/catalog/000004c8.png)<br>Keys | Tapping Start opens level selection. A second tap enters level 2. The help text overlaps. |
 | 掘金勇士 | Input response | `000004cb.app` | 11 | 240×400 | [<img src="images/catalog/000004cb.png" width="120" alt="掘金勇士 (Keys)">](images/catalog/000004cb.png)<br>Keys | Tapping Start opens the mining tutorial. Another tap dismisses the instructions. |
 | 手机对讲 | Input response | `000004cd.app` | 39 | 240×320 | Withheld | Focus moves between prefilled sign-in fields. Screenshot withheld. |
+| 手机浏览器 | Input response | `000004d1.app` | 120 | 240×320 | [<img src="images/catalog/000004d1.png" width="120" alt="手机浏览器 (Menu)">](images/catalog/000004d1.png)<br>Menu | The embedded browser opens its options menu. Down highlights the start page. Web pages do not load. |
 | 时空碎片 | Input response | `000004d4.app` | 11 | 320×480 | [<img src="images/catalog/000004d4.png" width="120" alt="时空碎片 (Keys)">](images/catalog/000004d4.png)<br>Keys | Tapping Start opens a level selector with partially blank previews. |
 | 火焰纹章 | Input response | `000004da.app` | 14 | 240×320 | [<img src="images/catalog/000004da.png" width="120" alt="火焰纹章 (Keys)">](images/catalog/000004da.png)<br>Keys | The load screen opens an empty save slot. |
 | 仙剑奇侠传 | Input response | `000004dc.app` | 13 | 240×320 | [<img src="images/catalog/000004dc.png" width="120" alt="仙剑奇侠传 (Keys)">](images/catalog/000004dc.png)<br>Keys | The title screen shows resource unpacking at 6/6 through frame 240. |
@@ -172,6 +173,8 @@ information or sensitive content.
 | 计算器 | Input response | `000007ca.app` | 13 | 240×320 | [<img src="images/catalog/000007ca.png" width="120" alt="计算器 (Keys)">](images/catalog/000007ca.png)<br>Keys | Down selects subtraction on the calculator display. |
 | 手机ＱＱ | Input response | `000007cf.app` | 132 | 240×320 | [<img src="images/catalog/000007cf.png" width="120" alt="手机ＱＱ (Splash)">](images/catalog/000007cf.png)<br>Splash | The MIPS16 applet loads its guest library. Down moves focus from account to password. Login untested. |
 | 掌盟下载器 | Input response | `00001388.app` | 63 | 240×320 | [<img src="images/catalog/00001388.png" width="120" alt="掌盟下载器 (Keys)">](images/catalog/00001388.png)<br>Keys | Keys changes an installation prompt to an update message. No installation verified. |
+| 账户中心 | Input response | `00001389.app` | 28 | 240×320 | [<img src="images/catalog/00001389.png" width="120" alt="账户中心 (Keys)">](images/catalog/00001389.png)<br>Keys | Down moves the highlight from personal information to card recharge in the guest-drawn list. No transactions are supported. |
+| 评论中心 | Input response | `0000138a.app` | 21 | 240×320 | [<img src="images/catalog/0000138a.png" width="120" alt="评论中心 (Menu)">](images/catalog/0000138a.png)<br>Menu | The hosted window shows the My Comments title. Left soft opens the options menu and Down highlights Previous Page. The online list is empty. |
 | 曲苑汇听 | Input response | `00001b63.app` | 11 | 240×320 | [<img src="images/catalog/00001b63.png" width="120" alt="曲苑汇听 (Control)">](images/catalog/00001b63.png)<br>Control | Keys opens a download screen. The progress indicator stays at 0%. |
 | <a name="display-only"></a>AppStoreHD | Display only | `00000005.app` | 15 | 320×320 | [<img src="images/catalog/00000005.png" width="120" alt="AppStoreHD (Keys)">](images/catalog/00000005.png)<br>Keys | An icon and a progress bar appear over a textured background. |
 | Soundboard | Display only | `00000102.app` | 10 | 240×240 | [<img src="images/catalog/00000102.png" width="120" alt="Soundboard (Keys)">](images/catalog/00000102.png)<br>Keys | A grid of 25 numbered buttons appears. Audio is unavailable. |
@@ -197,9 +200,6 @@ information or sensitive content.
 | 海底世界 | Display only | `theme/00000bd6/00000bd6.app` | 16 | 240×400 | [<img src="images/catalog/00000bd6.png" width="120" alt="海底世界 (Keys)">](images/catalog/00000bd6.png)<br>Keys | Fish and bubbles appear above a gravel bed. |
 | 乱花丛蝶 | Display only | `theme/00000bf7/00000bf7.app` | 21 | 240×400 | [<img src="images/catalog/00000bf7.png" width="120" alt="乱花丛蝶 (Keys)">](images/catalog/00000bf7.png)<br>Keys | Butterflies move over a meadow. No response to the scripted keys was confirmed. |
 | 记忆卡片 | Display only | `theme/00000c0d/00000c0d.app` | 16 | 240×400 | [<img src="images/catalog/00000c0d.png" width="120" alt="记忆卡片 (Keys)">](images/catalog/00000c0d.png)<br>Keys | A row of hanging photo cards appears along the bottom of the screen. |
-| <a name="single-colour"></a>手机浏览器 | Single colour | `000004d1.app` | 120 | 240×320 | — | The startup handler clears the display and calls the abort service before drawing the interface. |
-| 账户中心 | Single colour | `00001389.app` | 28 | 240×320 | — | The standalone ARM event handler returns immediately. No account interface appears. |
-| 评论中心 | Single colour | `0000138a.app` | 21 | 240×320 | — | The MIPS16 standalone event handler returns immediately. All four frames are white. The host-provided interface is unavailable. |
 
 ## Baseline runs
 
@@ -209,12 +209,13 @@ Companion files and shared data remain available for reads.
 The counts below show how many of the 164 packages produced a final frame
 with multiple colours. Rendering artifacts also count.
 
-- **Idle** (30 frames, no input) — 160 packages.
-- **Control** (75 frames, no input) — 160 packages.
-- **Keys** (75 frames, OK twice then Down) — 160 packages.
-- **Extended** (240 frames, Keys then five more OK presses) — 161 packages.
+- **Idle** (30 frames, no input) — 163 packages.
+- **Control** (75 frames, no input) — 163 packages.
+- **Keys** (75 frames, OK twice then Down) — 163 packages.
+- **Extended** (240 frames, Keys then five more OK presses) — 164 packages.
 
-The Control and Keys frames differed for 117 packages. The ratings use
+Only 摩托赛车 stayed black in the three shorter runs.
+The Control and Keys frames differed for 118 packages. The ratings use
 visual comparisons of the screens and targeted replays. Animation or a
 different pixel count alone does not establish interaction.
 
@@ -254,7 +255,10 @@ Frame numbers start at 1. The Keys profile presses OK (25) on frames 20 and
 40 and Down (14) on frame 55. Extended adds OK on frames 90, 120, 150, 180 and
 210. Soft runs for 240 frames with left soft (10) on frames 20, 60 and
 140 and OK on frames 100, 180 and 210. Each press lasts two frames
-except Down, which lasts three.
+except Down in Keys and Extended, which lasts three. Menu runs for 75
+frames with left soft on frame 20 and Down on frame 40, both held for two
+frames. To reproduce Menu in the headless runner, use
+`--frames 75 --keys "20:down:10;22:up:10;40:down:14;42:up:14"`.
 
 For a single package, use `zmaee_regress --slots` to inspect service counts
 or `--screen WxH` to override the display. The following targeted checks
@@ -335,6 +339,9 @@ Left shows OK presses only. Right shows the same presses followed by a drag.
 
 ## Known limitations
 
+- Hosted components use an approximate local layout. Only their initial
+  window and menu navigation are supported. Account sessions, comment
+  retrieval and secondary dialogs are unavailable.
 - Audio output and save states are unavailable. A sound prompt tests UI navigation only.
 - Overlapping text, missing tiles, incorrect orientation and incomplete loading screens remain visible in the captures.
 - Unsupported service slots can return diagnostic objects or neutral values.

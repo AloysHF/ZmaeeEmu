@@ -58,6 +58,7 @@ $keys = '20:down:25;22:up:25;40:down:25;42:up:25;55:down:14;58:up:14'
 $extended = $keys + ';90:down:25;92:up:25;120:down:25;122:up:25;150:down:25;152:up:25;180:down:25;182:up:25;210:down:25;212:up:25'
 $soft = '20:down:10;22:up:10;60:down:10;62:up:10;100:down:25;102:up:25;140:down:10;142:up:10;180:down:25;182:up:25;210:down:25;212:up:25'
 $recipes = @{
+    Menu     = @{ Frames = 75; Keys = '20:down:10;22:up:10;40:down:14;42:up:14' }
     Splash   = @{ Frames = 10 }
     Idle     = @{ Frames = 30 }
     Control  = @{ Frames = 75 }
@@ -88,6 +89,7 @@ try {
             if ($id -in '000003e8', '00000424', '00000425', '00000501', '0000050c', '00000516', '000005ec', '000005ed', '000005ef', '000005f9', '00001b62', '00001b63') {
                 $mode = 'Control'
             }
+            if ($id -in '000004d1', '0000138a') { $mode = 'Menu' }
             if ($id -eq '000007cf') { $mode = 'Splash' }
         }
         $recipe = ($using:recipes)[$mode]
