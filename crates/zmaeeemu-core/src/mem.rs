@@ -33,10 +33,8 @@ pub struct GuestMem {
 impl GuestMem {
     /// Builds the guest address space.
     ///
-    /// `header` and `payload` are laid out the way the firmware does it: the
-    /// whole container image is mapped at [`BLOB_BASE`], so a guest address is
-    /// literally the file offset of the byte it refers to. The payload starts
-    /// at [`APPLET_ENTRY_OFF`], not at 0.
+    /// The normalized header starts at [`BLOB_BASE`] and the payload at
+    /// [`APPLET_ENTRY_OFF`].
     pub fn new(header: &[u8], payload: &[u8], heap_size: u32) -> Self {
         let mut blob = vec![0u8; BLOB_SIZE as usize];
         let h = header.len().min(blob.len());
@@ -68,6 +66,11 @@ impl GuestMem {
             Region {
                 base: TRAMP_BASE,
                 data: vec![0; TRAMP_SIZE as usize],
+                suppress_writes: false,
+            },
+            Region {
+                base: CBK_OBJ,
+                data: vec![0; CBK_OBJ_SIZE as usize],
                 suppress_writes: false,
             },
             Region {

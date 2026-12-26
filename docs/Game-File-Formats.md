@@ -1,10 +1,9 @@
 # ZMAEE Application Format
 
-A ZMAEE `.app` file starts with a 392-byte (`0x188`) header followed by a
-position-dependent ARM/Thumb payload. Integer header fields are little-endian.
-Guest addresses inside the image equal file offsets: the payload is mapped at
-guest base 0 starting at offset `0x188`, and the header itself remains mapped
-at `0x000`–`0x188` so applets can read their own metadata.
+A ZMAEE `.app` file has a little-endian header followed by native code.
+The guest sees a 392-byte (`0x188`) header at address zero and the first
+instruction at `0x188`. Most packages use position-dependent ARM/Thumb code.
+The loader also recognizes position-independent MIPS16 images.
 
 ## Header
 
@@ -14,7 +13,7 @@ at `0x000`–`0x188` so applets can read their own metadata.
 | `0x004` | 4 | Version | |
 | `0x008` | 4 | Flags | |
 | `0x00C` | 4 | Payload length | Must not exceed the remaining file bytes |
-| `0x010` | 4 | Reserved | |
+| `0x010` | 4 | Global offset table | Payload-relative offset in MIPS16 images, otherwise reserved |
 | `0x014` | 32 | Application name | NUL-padded string; must not be empty |
 | `0x034` | 32 | Icon name | NUL-padded string |
 | `0x054` | 32 | Reserved | |
@@ -32,14 +31,31 @@ Loading rejects files shorter than `0x188`, payload lengths larger than the
 remaining file data, and empty application names. Extra trailing bytes after
 the payload are ignored.
 
+Some ARM images contain two additional zero bytes before the UID. The
+loader removes this padding in memory only when the length, shifted
+metadata and ARM branch at file offset `0x18A` agree. This restores the
+field offsets above and keeps guest code at its linked addresses.
+
 `zmaee_info <app.app>` prints the parsed metadata, the selected screen size
 and optionally the companion directory layout (`--dir`).
 
 ## Payload mapping
 
-- The guest image is the whole file image at guest base `0`.
-- The payload starts at guest address `0x188`.
-- No relocation table is applied; the code is built for its load addresses.
+- ARM/Thumb payload bytes normally follow the normalized header unchanged.
+  A second ARM layout has eight reserved bytes before the screen dimensions
+  and a shortened literal pool. The loader checks the shifted dimensions,
+  entry branch and root getter. It inserts zeroes after the last return
+  before the shell wrapper only if calls in both directions agree on the
+  missing length. This restores branch targets in memory. Missing text or
+  other literal data cannot be recovered from the padding.
+- Libraries loaded through the guest shell can have an empty name field.
+  Standalone applets still require a name.
+- A MIPS16 global offset table starts with the words `0` and `0x80000000`.
+  Local page references and function pointers move with the payload.
+  Imports use `0xF0000000 | index` and resolve to guest service traps.
+  The final word counts the preceding pairs of byte offsets and lengths
+  identifying additional pointer ranges. These ranges must be word aligned
+  and entirely before the table.
 - Execution starts at `0x188` with the platform boot registers described in
   [Architecture](architecture.md#boot-flow).
 

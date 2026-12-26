@@ -327,10 +327,8 @@ impl ImageStore {
             r.fmt = 3;
         }
         if out_ptr != 0 {
+            // Decode returns one pointer. The next stack word can hold the image itself.
             let _ = mem.write_u32(out_ptr, obj);
-            let _ = mem.write_u32(out_ptr + 4, 0);
-            let _ = mem.write_u32(out_ptr + 8, w);
-            let _ = mem.write_u32(out_ptr + 12, h);
         }
         log::debug!("IImage.Decode -> bitmap {obj:#x} {w}x{h}");
         0

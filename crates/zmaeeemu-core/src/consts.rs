@@ -1,8 +1,7 @@
 //! Guest memory map and platform constants.
 //!
-//! ZMAEE applets are position-dependent: the guest's absolute address equals
-//! the `.app` payload's file offset, so the blob is mapped at base 0 and the
-//! entry point is `0x188`. Everything else is a fixed service region.
+//! The normalized applet maps at base 0 with its entry at `0x188`.
+//! Position-independent code is relocated before the boot handshake.
 
 /// Payload mapping.
 pub const BLOB_BASE: u32 = 0x0000_0000;
@@ -98,7 +97,10 @@ pub const G_FILEMGR_ADDR: u32 = SHIM_OBJ_BASE + 0x0200;
 pub const FILE1: u32 = SHIM_OBJ_BASE + 0x0300;
 pub const G_NETMGR_ADDR: u32 = SHIM_OBJ_BASE + 0x0400;
 pub const G_TAPI_ADDR: u32 = SHIM_OBJ_BASE + 0x0500;
-pub const CBK_OBJ: u32 = SHIM_OBJ_BASE + 0x0800;
+/// Applets use this callback record for their entire private state. Keep it
+/// outside the singleton page so large records cannot overwrite services.
+pub const CBK_OBJ: u32 = 0x0100_0000;
+pub const CBK_OBJ_SIZE: u32 = 0x40000;
 pub const DISPLAY_OBJ: u32 = SHIM_OBJ_BASE + 0x0C00;
 pub const DLL_OBJ: u32 = SHIM_OBJ_BASE + 0x1000;
 pub const G_BITMAP_ADDR: u32 = SHIM_OBJ_BASE + 0x1100;
