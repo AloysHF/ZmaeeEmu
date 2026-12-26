@@ -31,9 +31,10 @@ ZmaeeEmu uses the `zmaeeemu` command, crate and libretro core identifiers.
 
 ## Status
 
-> **Experimental (version 0.1.0).** In the 25-applet validation corpus every
-> applet registers its event handler and finishes the 30-frame idle, 75-frame
-> key and 240-frame extended-key scripted runs with zero guest-call failures.
+> **Experimental (version 0.1.0).** Of 164 tested packages, 161 registered
+> an event handler and 136 completed four scripted runs without guest-call
+> failures. Of those 136, 23 showed only solid colours. Paired input tests
+> verified specific gameplay actions in seven titles.
 > Compatibility is still incomplete: rendering, text layout and resource issues
 > remain on several titles, and audio and save states are not implemented.
 > See [Game Compatibility](docs/Game-Compatibility.md) for per-title
