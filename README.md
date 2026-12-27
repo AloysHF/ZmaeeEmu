@@ -1,4 +1,4 @@
-# ZmaeeEmu — A ZMAEE (掌盟互娱) application emulator written in Rust
+# ZmaeeEmu — 掌盟互娱 / 掌盟平台（ZMAEE）应用模拟器（A ZMAEE application emulator written in Rust）
 
 <p align="center">
   <img src="res/logo-banner.png" alt="ZmaeeEmu" width="600">
@@ -16,7 +16,7 @@
   <a href="https://qm.qq.com/q/LAO7DKAWUC"><img src="https://img.shields.io/badge/QQ%E7%BE%A4-Join%20Us-12B7F5?logo=tencent-qq&logoColor=white" alt="QQ Group"></a>
 </p>
 
-ZmaeeEmu is a Rust emulator for ZMAEE (掌盟互娱) feature-phone `.app`
+ZmaeeEmu is a Rust emulator for ZMAEE (掌盟互娱 / 掌盟平台) feature-phone `.app`
 applications. An applet is native ARM/Thumb machine code inside a 392-byte
 (`0x188`) header container, shipped with companion resource directories
 (`res/`, `data/`, resource packs and bitmap/icon files). ZmaeeEmu maps the
