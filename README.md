@@ -109,6 +109,11 @@ Download a release binary or run from source:
 cargo run --release -p zmaeeemu -- path/to/game.app
 ```
 
+Running `zmaeeemu` without any arguments opens a GUI launcher (pick a `.app`
+game or drag it in; preview and copy the equivalent command line, and add extra
+CLI arguments via a picker with completions and live validation). Passing any
+argument keeps the command-line behaviour unchanged.
+
 The applet and its companion files must keep their original directory layout.
 See the [Standalone Emulator](docs/Standalone-Emulator.md) guide for all
 command-line options, key mappings, save directories, headless runs and the
