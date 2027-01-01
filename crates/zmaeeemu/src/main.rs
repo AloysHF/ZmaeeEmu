@@ -16,6 +16,7 @@ use zmaeeemu_core::{AppPackage, BootOptions, InputEvent, ZmaeeMachine, FRAME_MS}
 
 mod gamepad;
 mod input;
+mod launcher;
 use input::{KeyboardMapper, RemapSpec};
 
 /// MTK key codes the applets receive in key events.
@@ -185,6 +186,16 @@ fn write_png(machine: &ZmaeeMachine, path: &Path) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Bare executable (for example a Windows double-click) opens the shared
+    // launcher instead of printing a CLI error into a console that vanishes.
+    // Any argument keeps the existing command-line behaviour unchanged.
+    if std::env::args_os().len() == 1 {
+        return launcher::run();
+    }
+    run_cli()
+}
+
+fn run_cli() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let args = Args::parse();
 

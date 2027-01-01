@@ -18,3 +18,4 @@ env_logger.workspace = true
 log.workspace = true
 minifb.workspace = true
 gilrs.workspace = true
+emu-shell.workspace = true

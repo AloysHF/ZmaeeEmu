@@ -32,6 +32,40 @@ The binary is written to `target/release/zmaeeemu` (`zmaeeemu.exe` on Windows).
 Linux builds of the standalone require the X11, Wayland and XKB development
 packages (for example `libx11-dev libxkbcommon-dev libwayland-dev`).
 
+## GUI launcher
+
+Starting `zmaeeemu` with **no arguments** opens a launcher window instead of
+printing a CLI error. It lets you pick a `.app` game (or drop it onto the
+window), checks the selection, and spawns the same executable with explicit
+CLI arguments. The applet and its companion files stay in their original
+directory layout next to the `.app` file. No firmware or system directory is
+needed.
+
+The launcher shows the equivalent command line (`zmaeeemu.exe …`) live as you
+edit the form, with a copy button for pasting into a terminal. An optional
+extra-arguments field appends additional CLI flags (for example
+`--virtual-keypad` or `--scale 4`) to both the preview and the launched
+process. The `添加参数` list is generated from the real `zmaeeemu` CLI
+definition, so every available option is listed with its Chinese description,
+value placeholder and default; clicking an entry inserts it. Typing `--` shows
+matching completions, and the field checks the input live: unknown options,
+missing values, duplicates and stray positional arguments are reported and
+block launching until fixed.
+
+Passing **any** argument — including `--help`, `--version`, an applet path, or a
+headless flag — bypasses the launcher and keeps the command-line behaviour
+described below. The launcher remembers the last game and recent games in the
+platform config directory (`%APPDATA%\zmaeeemu` on Windows,
+`~/Library/Application Support/zmaeeemu` on macOS, `$XDG_CONFIG_HOME/zmaeeemu`
+or `~/.config/zmaeeemu` on Linux). Child output goes to
+`%TEMP%\zmaeeemu-last-launch.log` and its tail is shown if the emulator exits
+with an error. When started by double-click on Windows, the short-lived console
+window is hidden; a terminal you opened yourself stays open.
+
+The launcher UI lives in the shared [`emu-shell`](https://github.com/AloysHF/emu-shell)
+crate so future emulator projects can reuse the same shell instead of copying
+the window code.
+
 ## Synopsis
 
 ```text
